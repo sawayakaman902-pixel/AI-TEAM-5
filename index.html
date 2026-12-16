@@ -29,6 +29,7 @@ button.secondary{background:#183754;border:1px solid #315879;color:#e0efff}butto
 .notice{background:#102d48;border-left:3px solid var(--cyan);padding:10px 12px;border-radius:8px;color:#c9dced;font-size:12px;margin:10px 0}
 .warning{border-left-color:var(--warn);background:#332b20;color:#f7dfb5}.muted{color:var(--muted);font-size:11px}.count{color:var(--cyan);font-size:11px}.save-status{font-size:13px;font-weight:700;color:#8fffd0;background:#103b36;border:1px solid #2d927b;border-radius:10px;padding:10px 12px;margin:10px 0;min-height:40px;display:block}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07182a;border:1px solid #24496d;border-radius:10px;padding:11px;font:12px/1.6 system-ui;max-height:360px;overflow:auto}
+.share-import{border:1px solid #3988c9;background:#102d48;border-radius:12px;padding:12px;margin:10px 0}.share-import p{font-size:12px;color:#d4e8fb;margin:6px 0 10px}.share-import[hidden]{display:none}
 hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background:#091b2e;border:1px solid #294967;border-radius:14px;padding:13px 15px;margin:12px 0 16px}.progress-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:12px}.progress-track{height:9px;background:#18334d;border-radius:20px;overflow:hidden;margin:9px 0}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#278fff,#53d6a7);border-radius:20px;transition:width .2s}.progress-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px}footer{text-align:center;color:#7892ac;font-size:10px;padding:18px}
 @media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
 </style>
@@ -84,6 +85,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><div class="save-status" id="saveStatus" role="status" aria-live="polite">✓ 自動保存 ON｜入力内容はこの端末に自動保存されます</div>
 <label for="memberPrompt">選択中AI専用の質問文</label><textarea id="memberPrompt" readonly placeholder="下の「質問文を作る」を押すと、担当に合わせた質問文がここに表示されます"></textarea>
 <div class="actions"><button id="makeMemberPrompt">このAI用の質問文を作る</button><button class="secondary" id="copyMemberPrompt">質問文をコピー</button></div>
+<div id="shareImportNotice" class="share-import" hidden><b>他のアプリから共有された内容</b><p id="shareImportPreview"></p><div class="actions"><button id="importSharedContent">回答欄に取り込む</button><button class="secondary" id="dismissSharedContent">閉じる</button></div></div>
 <label for="answer">選択中メンバーの回答</label><textarea id="answer" placeholder="AIから届いた回答を貼り付けてください"></textarea>
 <div class="actions"><button class="secondary" id="openActiveAI">選択中のAIを開く ↗</button><button class="secondary" id="saveAnswer">回答を保存</button><button class="secondary" id="nextMember">次のメンバー</button></div>
 </section>
@@ -220,6 +222,32 @@ $("fileInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;t
 $("resetData").onclick=()=>{if(!confirm("この相談内容と回答を消去しますか？"))return;try{storeActive();save();writeAutoBackup(localStorage.getItem(STORAGE_KEY),"リセット前の自動バックアップ");}catch(error){alert("バックアップを作れなかったため、リセットを中止しました。");return;}state={schemaVersion:CURRENT_SCHEMA_VERSION,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};activeId="chatgpt";localStorage.removeItem("ai-team-5-v2");localStorage.removeItem("ai-team-5-v3");$("question").value="";$("reviewResult").value="";$("finalAnswer").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";$("comparison").innerHTML="";render();};
 $("answer").addEventListener("input",()=>{const m=active();if(m){m.answer=$("answer").value;$("answerCount").textContent=state.members.filter(x=>x.answer.trim()).length+" / "+state.members.length+" 件入力済み";save();updateProgress();}});
 $("question").addEventListener("input",()=>{save();updateProgress();});$("reviewResult").addEventListener("input",()=>{save();updateProgress();});$("finalAnswer").addEventListener("input",()=>{save();updateProgress();});
+
+let pendingSharedContent=null;
+function prepareSharedContent(){
+ const params=new URLSearchParams(location.search);
+ const sharedText=params.get("sharedText")||"";
+ const sharedTitle=params.get("sharedTitle")||"";
+ const sharedUrl=params.get("sharedUrl")||"";
+ if(!sharedText&&!sharedUrl&&!sharedTitle)return;
+ pendingSharedContent=[sharedTitle,sharedText,sharedUrl].filter(Boolean).join("\n");
+ const preview=$("shareImportPreview");
+ if(preview)preview.textContent=pendingSharedContent.length>420?pendingSharedContent.slice(0,420)+"…":pendingSharedContent;
+ const notice=$("shareImportNotice");if(notice)notice.hidden=false;
+ params.delete("sharedText");params.delete("sharedTitle");params.delete("sharedUrl");
+ const clean=location.pathname+(params.toString()?"?"+params.toString():"")+location.hash;
+ history.replaceState({},document.title,clean);
+}
+$("importSharedContent").onclick=()=>{
+ if(!pendingSharedContent)return;
+ const current=$("answer").value.trim();
+ $("answer").value=current?(current+"\n\n"+pendingSharedContent):pendingSharedContent;
+ const m=active();if(m)m.answer=$("answer").value;
+ save();render();
+ pendingSharedContent=null;$("shareImportNotice").hidden=true;
+};
+$("dismissSharedContent").onclick=()=>{pendingSharedContent=null;$("shareImportNotice").hidden=true;};
+
 function init(){
  let needsMigration=false;
  try{
@@ -260,6 +288,7 @@ function init(){
  checkStoragePersistence();
 }
 init();
+prepareSharedContent();
 </script>
 <script>
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
