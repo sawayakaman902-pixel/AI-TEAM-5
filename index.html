@@ -27,7 +27,7 @@ button.secondary{background:#183754;border:1px solid #315879;color:#e0efff}butto
 .pill{font-size:10px;border:1px solid #315c83;color:#b9ddff;border-radius:20px;padding:3px 7px}
 .tabs{display:flex;gap:7px;overflow:auto;padding:2px 0 10px}.tab{white-space:nowrap;background:#102944;border:1px solid #315879;color:#c7d9eb;padding:8px 11px;font-size:12px}.tab.active{background:#1767b5;border-color:#58baff;color:white}
 .notice{background:#102d48;border-left:3px solid var(--cyan);padding:10px 12px;border-radius:8px;color:#c9dced;font-size:12px;margin:10px 0}
-.warning{border-left-color:var(--warn);background:#332b20;color:#f7dfb5}.muted{color:var(--muted);font-size:11px}.count{color:var(--cyan);font-size:11px}.save-status{font-size:11px;color:var(--green);margin:5px 0 0;min-height:18px}
+.warning{border-left-color:var(--warn);background:#332b20;color:#f7dfb5}.muted{color:var(--muted);font-size:11px}.count{color:var(--cyan);font-size:11px}.save-status{font-size:13px;font-weight:700;color:#8fffd0;background:#103b36;border:1px solid #2d927b;border-radius:10px;padding:10px 12px;margin:10px 0;min-height:40px;display:block}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07182a;border:1px solid #24496d;border-radius:10px;padding:11px;font:12px/1.6 system-ui;max-height:360px;overflow:auto}
 hr{border:0;border-top:1px solid #24415e;margin:15px 0}footer{text-align:center;color:#7892ac;font-size:10px;padding:18px}
 @media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
@@ -71,7 +71,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}footer{text-align:center;
 <section class="card">
 <h2>04　回答を集める <small>COLLECT</small></h2>
 <div id="memberTabs" class="tabs"></div>
-<div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><p class="save-status" id="saveStatus" role="status" aria-live="polite">この端末に自動保存されます</p>
+<div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><div class="save-status" id="saveStatus" role="status" aria-live="polite">✓ 自動保存 ON｜入力内容はこの端末に自動保存されます</div>
 <label for="answer">選択中メンバーの回答</label><textarea id="answer" placeholder="AIから届いた回答を貼り付けてください"></textarea>
 <div class="actions"><button id="saveAnswer">回答を保存</button><button class="secondary" id="nextMember">次のメンバー</button></div>
 </section>
@@ -106,7 +106,7 @@ const $=id=>document.getElementById(id);
 const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論"},{id:"gemini",name:"Gemini",role:"調査・分析"},{id:"claude",name:"Claude",role:"論理・矛盾検証"},{id:"perplexity",name:"Perplexity",role:"情報源・調査"},{id:"muse",name:"Muse",role:"独自視点・発想"}];
 let state={accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};
 let activeId="chatgpt";
-function save(){state.question=$("question").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;localStorage.setItem("ai-team-5-v3",JSON.stringify(state));const status=$("saveStatus");if(status)status.textContent="✓ 自動保存済み";}
+function save(){state.question=$("question").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;localStorage.setItem("ai-team-5-v3",JSON.stringify(state));const status=$("saveStatus");if(status)status.textContent="✓ 自動保存済み｜この端末に保存しました";}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function active(){return state.members.find(m=>m.id===activeId)||state.members[0];}
 function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n"+(m.answer||"（未入力）")).join("\n\n");}
