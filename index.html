@@ -104,6 +104,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <section class="card">
 <h2>05　比較・相互検証 <small>REVIEW</small></h2>
 <div class="actions"><button id="showCompare">回答一覧を表示</button><button class="secondary" id="copyAllAnswers">全員の回答をまとめてコピー</button><button class="secondary" id="makeReview">相互検証文を作る</button></div>
+<div class="actions"><button class="secondary" id="analyzeCompare">共通点・相違点・矛盾点を整理</button></div>
+<div id="comparisonGuide" class="muted">回答を2人以上入力すると、各回答の共通点・違い・矛盾の可能性を整理できます。AIによる自動判定ではなく、回答文の一致表現を手がかりにした端末内の補助分析です。</div>
 <div id="comparison"></div>
 <label for="reviewPrompt">相互検証用の指示文</label><textarea id="reviewPrompt" readonly></textarea>
 <button class="secondary" id="copyReview" style="width:100%;margin-top:8px">検証文をコピー</button>
@@ -178,6 +180,21 @@ function save(){
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function active(){return state.members.find(m=>m.id===activeId)||state.members[0];}
+function analyzeAnswers(){
+ const answered=state.members.filter(m=>(m.answer||"").trim());
+ const host=$("comparison");
+ if(answered.length<2){$("comparisonGuide").textContent="比較には回答が2人以上必要です。各AIの回答を入力してください。";host.innerHTML="";return;}
+ const normalize=s=>s.toLowerCase().replace(/[、。！？!?・「」『』（）()\[\]{}\s]/g," ").replace(/\s+/g," ").trim();
+ const token=s=>normalize(s).split(" ").filter(x=>x.length>=2&&!/^(です|ます|する|した|こと|ため|これ|それ|そして|また|など|ある|いる|ない|できる|について)$/.test(x));
+ const rows=answered.map(m=>({m,terms:[...new Set(token(m.answer))]}));
+ const common=rows[0].terms.filter(t=>rows.slice(1).every(r=>r.terms.includes(t))).slice(0,20);
+ const differences=rows.map(r=>({name:r.m.name,terms:r.terms.filter(t=>!rows.filter(x=>x!==r).some(x=>x.terms.includes(t))).slice(0,15)}));
+ const cards=rows.map(r=>'<article class="history-card"><b>'+esc(r.m.name)+'</b><p>'+esc(r.m.role||"担当未設定")+'</p><p>'+esc((r.m.answer||"").slice(0,700))+(r.m.answer.length>700?"…":"")+'</p></article>').join("");
+ const diffHtml=differences.map(d=>'<p><strong>'+esc(d.name)+'：</strong>'+esc(d.terms.join("、")||"特徴語を抽出できませんでした")+'</p>').join("");
+ host.innerHTML='<section class="history-card"><b>回答一覧</b>'+cards+'</section><section class="history-card"><b>共通して使われた表現（参考）</b><p>'+esc(common.join("、")||"明確な共通表現は抽出できませんでした")+'</p></section><section class="history-card"><b>回答ごとの特徴語（相違点の手がかり）</b>'+diffHtml+'</section><section class="history-card"><b>矛盾点の確認</b><p>文章中の否定・数値・条件の食い違いを完全には判定できません。下の確認用指示文を使って、AIに根拠付きで検証させてください。</p></section>';
+ $("comparisonGuide").textContent="端末内で回答を整理しました。共通語や特徴語は比較の手がかりであり、意味の一致・矛盾を確定するものではありません。";
+}
+$("analyzeCompare").onclick=analyzeAnswers;
 function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n"+(m.answer||"（未入力）")).join("\n\n");}
 const EVALUATION_KEY="ai-team-5-member-evaluations-v1";
 let memberEvaluations=[];
@@ -379,7 +396,7 @@ function loadHistoryItem(id){
  state={...item.data,members:item.data.members.map(m=>({...m})),decisions:Array.isArray(item.data.decisions)?item.data.decisions:[]};
  activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));
- render();renderDecisions();save();window.scrollTo({top:0,behavior:"smooth"});
+ render();renderDecisions();renderEvaluations();save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
  const item=historyItems.find(x=>x.id===id);if(!item)return;
