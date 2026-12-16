@@ -67,6 +67,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <div class="actions"><button id="makePrompt">各AIへの質問文を作る</button><button class="secondary" id="saveWork">保存</button></div>
 <label for="sharedPrompt">各AIに送る共通質問文</label><textarea id="sharedPrompt" readonly placeholder="質問文がここに表示されます"></textarea>
 <button class="secondary" id="copyPrompt" style="width:100%;margin-top:8px">質問文をコピー</button>
+<div class="actions"><button id="launchAllAI" style="width:100%">全AIをまとめて開いて質問文をコピー</button></div>
+<p class="muted" id="launchAllStatus" aria-live="polite">登録済みAIの公式ページを開き、共通質問文をコピーします。各AIの画面で貼り付けて送信してください。AIへの自動送信ではありません。</p>
 </section>
 
 <section class="card">
@@ -304,6 +306,20 @@ function fallback(value){const t=document.createElement("textarea");t.value=valu
 $("connectionMode").onchange=()=>{const v=$("connectionMode").value;$("connectionNote").textContent=v==="both"?"両方モード：API接続の準備が整うまでは手動連携で利用できます。API実行には安全なサーバー側接続が別途必要です。":v==="manual"?"手動モード：各AIアプリに質問文をコピーして送り、回答を貼り付けて使います。":"API優先モード：API接続先を用意する段階です。安全なサーバー側接続が完成するまでは手動連携をご利用ください。";save();};
 $("makePrompt").onclick=()=>{const q=$("question").value.trim();if(!q)return alert("相談内容を入力してください");$("sharedPrompt").value="あなたはAI TEAM 5のメンバーです。他のAIの回答を見ずに独立して考えてください。\n\n課題："+q+"\n\n日本語で次の形式で回答してください。\n1. 結論\n2. 理由・根拠\n3. 実現手順\n4. 費用・制約・リスク\n5. 不確かな点\n6. 根拠・出典（URL、資料名、該当箇所。確認できない場合は未確認と明記）\n\n事実と推測を区別し、実在しない出典を作らないでください。";save();};
 $("copyPrompt").onclick=()=>copyText($("sharedPrompt").value);
+$("launchAllAI").onclick=()=>{
+ const promptText=$("sharedPrompt").value.trim();
+ if(!promptText){alert("先に「各AIへの質問文を作る」を押してください。");return;}
+ const defaults={chatgpt:"https://chatgpt.com/",gemini:"https://gemini.google.com/app",claude:"https://claude.ai/",perplexity:"https://www.perplexity.ai/"};
+ const targets=state.members.map(m=>({name:m.name,url:m.providerUrl||defaults[m.id]||""})).filter(x=>/^https:\/\//i.test(x.url));
+ const missing=state.members.filter(m=>!(m.providerUrl||defaults[m.id]));
+ if(!targets.length){alert("開けるAIの公式URLが登録されていません。03 AIメンバー管理でURLを登録してください。");return;}
+ let opened=0;
+ targets.forEach(item=>{const win=window.open(item.url,"_blank","noopener,noreferrer");if(win)opened++;});
+ copyText(promptText);
+ const names=targets.map(x=>x.name).join("・");
+ $("launchAllStatus").textContent="対象："+names+"。質問文をコピーしました。各AIの画面で入力欄を長押しして貼り付け、送信してください。"+(missing.length?" URL未登録："+missing.map(m=>m.name).join("・")+"。":"")+(opened<targets.length?" 一部の画面がブラウザにブロックされた可能性があります。下のAIメンバー一覧から個別に開いてください。":"");
+ save();
+};
 $("saveWork").onclick=()=>{save();alert("この端末に保存しました");};
 const teamTemplates={
  planning:[["企画AI","アイデア・企画立案"],["批判AI","弱点・反対意見の発見"],["分析AI","実現性・費用の分析"],["統括AI","意見の整理と結論"]],
