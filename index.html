@@ -107,18 +107,39 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 
 <section class="card">
 <h2>データ管理 <small>BACKUP</small></h2>
-<div class="actions"><button class="secondary" id="copyProjectSummary">相談全体をまとめてコピー</button><button class="secondary" id="exportData">バックアップを書き出す</button><button class="secondary" id="importData">バックアップを読み込む</button><button class="danger" id="resetData">この相談をリセット</button></div>
+<div class="actions"><button class="secondary" id="copyProjectSummary">相談全体をまとめてコピー</button><button class="secondary" id="exportData">バックアップを書き出す</button><button class="secondary" id="importData">バックアップを読み込む</button><button class="secondary" id="restoreAutoBackup">自動バックアップから復元</button><button class="danger" id="resetData">この相談をリセット</button></div>
+<p id="storageStatus" class="notice">端末の保存領域を確認しています…</p>
 <input id="fileInput" type="file" accept="application/json" hidden>
-<p class="muted">相談内容と回答はこの端末のブラウザ内に保存されます。端末変更・ブラウザのデータ削除に備えてバックアップしてください。</p>
+<p class="muted">更新前のデータを端末内に自動バックアップします。さらに大切な相談は、定期的にJSONファイルを端末外にも保存してください。ブラウザのデータ削除や端末故障までは防げません。</p>
 </section>
 <footer>AI TEAM 5 · Personal Workspace · Hybrid Connection Foundation</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論"},{id:"gemini",name:"Gemini",role:"調査・分析"},{id:"claude",name:"Claude",role:"論理・矛盾検証"},{id:"perplexity",name:"Perplexity",role:"情報源・調査"},{id:"muse",name:"Muse",role:"独自視点・発想"}];
-let state={accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};
+let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};
 let activeId="chatgpt";
-function save(){state.question=$("question").value;state.sharedPrompt=$("sharedPrompt").value;state.reviewPrompt=$("reviewPrompt").value;state.finalPrompt=$("finalPrompt").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;localStorage.setItem("ai-team-5-v3",JSON.stringify(state));const status=$("saveStatus");if(status)status.textContent="✓ 自動保存済み｜この端末に保存しました";}
+const STORAGE_KEY="ai-team-5-v3";
+const AUTO_BACKUP_KEY="ai-team-5-auto-backup-v1";
+const CURRENT_SCHEMA_VERSION=1;
+function writeAutoBackup(raw,reason){
+ if(!raw)return;
+ const backup={schemaVersion:1,createdAt:new Date().toISOString(),reason,data:raw};
+ localStorage.setItem(AUTO_BACKUP_KEY,JSON.stringify(backup));
+}
+function save(){
+ state.question=$("question").value;state.sharedPrompt=$("sharedPrompt").value;state.reviewPrompt=$("reviewPrompt").value;state.finalPrompt=$("finalPrompt").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;state.schemaVersion=CURRENT_SCHEMA_VERSION;
+ const serialized=JSON.stringify(state),status=$("saveStatus");
+ try{
+  const previous=localStorage.getItem(STORAGE_KEY);
+  if(previous&&previous!==serialized)writeAutoBackup(previous,"保存直前の自動バックアップ");
+  localStorage.setItem(STORAGE_KEY,serialized);
+  if(status)status.textContent="✓ 自動保存済み｜更新前のデータも保護しています";
+ }catch(error){
+  if(status)status.textContent="⚠ 保存できませんでした｜端末の空き容量を確認し、バックアップを書き出してください";
+  console.warn("AI TEAM 5 save failed",error);
+ }
+}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function active(){return state.members.find(m=>m.id===activeId)||state.members[0];}
 function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n"+(m.answer||"（未入力）")).join("\n\n");}
@@ -163,13 +184,76 @@ $("makeReview").onclick=()=>{storeActive();$("reviewPrompt").value="あなたは
 $("copyReview").onclick=()=>copyText($("reviewPrompt").value);
 $("makeFinal").onclick=()=>{storeActive();$("finalPrompt").value="あなたはAI TEAM 5の統括AIです。課題、各AIの回答、相互検証を踏まえ、実行可能な最終結論を一つにまとめてください。\n\n課題："+$("question").value+"\n\n【各AIの回答】\n"+answersText()+"\n\n【相互検証】\n"+$("reviewResult").value+"\n\n日本語で、1.最終結論 2.採用理由 3.不採用案と理由 4.初心者向け実行手順 5.費用・制約・リスク 6.未確認事項 7.次の一歩、の順で回答してください。";save();updateProgress();};
 $("copyFinalPrompt").onclick=()=>copyText($("finalPrompt").value);
-$("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};\n$("exportData").onclick=()=>{storeActive();save();const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);};
+$("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};\n$("exportData").onclick=()=>{storeActive();save();const blob=new Blob([JSON.stringify({...state,schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:new Date().toISOString()},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);};
+async function checkStoragePersistence(){
+ const el=$("storageStatus");if(!el)return;
+ if(!navigator.storage){el.textContent="このブラウザでは保存領域の保護状況を確認できません。定期的にバックアップを書き出してください。";return;}
+ try{
+  let persistent=await navigator.storage.persisted();
+  if(!persistent)persistent=await navigator.storage.persist();
+  const estimate=await navigator.storage.estimate();
+  const used=estimate.usage?Math.round(estimate.usage/1024/1024*10)/10:null;
+  const quota=estimate.quota?Math.round(estimate.quota/1024/1024):null;
+  el.textContent=(persistent?"✓ ブラウザに保存領域の保護を許可されました。":"⚠ 保存領域の保護は許可されていません。")+(used!==null&&quota!==null?" 使用量 "+used+"MB / "+quota+"MB。":"")+" 重要なデータは必ずファイルにもバックアップしてください。";
+ }catch(error){el.textContent="保存領域の保護状況を取得できませんでした。定期的にバックアップを書き出してください。";}
+}
+$("restoreAutoBackup").onclick=()=>{
+ try{
+  const backup=JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)||"null");
+  if(!backup||typeof backup.data!=="string")return alert("自動バックアップはまだありません。");
+  const candidate=JSON.parse(backup.data);
+  if(!candidate||!Array.isArray(candidate.members)||candidate.members.length<1||candidate.members.length>100)throw Error("invalid backup");
+  const when=backup.createdAt?new Date(backup.createdAt).toLocaleString():"日時不明";
+  if(!confirm(when+" の自動バックアップに戻します。現在の内容は上書きされます。よろしいですか？"))return;
+  const current=localStorage.getItem(STORAGE_KEY);
+  if(current)writeAutoBackup(current,"復元直前のデータ保護");
+  localStorage.setItem(STORAGE_KEY,backup.data);
+  alert("自動バックアップを復元しました。画面を再読み込みします。");
+  location.reload();
+ }catch(error){alert("自動バックアップを読み込めませんでした。現在のデータは変更していません。");}
+};
 $("importData").onclick=()=>$("fileInput").click();
-$("fileInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error("size");const x=JSON.parse(await file.text());if(!x||typeof x!=="object"||!Array.isArray(x.members)||x.members.length<1||x.members.length>100)throw Error("format");const seen=new Set();const members=x.members.map(m=>{if(!m||typeof m!=="object"||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("member");const id=m.id.slice(0,100);if(seen.has(id))throw Error("duplicate");seen.add(id);return{id,name:m.name.slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl:typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"",answer:typeof m.answer==="string"?m.answer.slice(0,100000):"",prompt:typeof m.prompt==="string"?m.prompt.slice(0,100000):""};});if(!confirm("現在の相談内容をバックアップの内容に置き換えます。よろしいですか？"))return;state={accountMode:"personal",connectionMode:x.connectionMode==="manual"?"manual":x.connectionMode==="api"?"api":"both",question:typeof x.question==="string"?x.question.slice(0,100000):"",sharedPrompt:typeof x.sharedPrompt==="string"?x.sharedPrompt.slice(0,100000):"",reviewPrompt:typeof x.reviewPrompt==="string"?x.reviewPrompt.slice(0,100000):"",finalPrompt:typeof x.finalPrompt==="string"?x.finalPrompt.slice(0,100000):"",members,reviewResult:typeof x.reviewResult==="string"?x.reviewResult.slice(0,100000):"",finalAnswer:typeof x.finalAnswer==="string"?x.finalAnswer.slice(0,100000):"",activeMemberId:typeof x.activeMemberId==="string"?x.activeMemberId:""};activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;$("question").value=state.question;$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult;$("finalAnswer").value=state.finalAnswer;$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;render();save();alert("バックアップを読み込みました");}catch(err){alert("バックアップを読み込めませんでした。正しいAI TEAM 5のバックアップファイルか確認してください。");}finally{e.target.value="";}};
-$("resetData").onclick=()=>{if(!confirm("この相談内容と回答を消去しますか？"))return;state={accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};activeId="chatgpt";localStorage.removeItem("ai-team-5-v2");localStorage.removeItem("ai-team-5-v3");$("question").value="";$("reviewResult").value="";$("finalAnswer").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";$("comparison").innerHTML="";render();};
+$("fileInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error("size");const x=JSON.parse(await file.text());if(!x||typeof x!=="object"||!Array.isArray(x.members)||x.members.length<1||x.members.length>100)throw Error("format");const seen=new Set();const members=x.members.map(m=>{if(!m||typeof m!=="object"||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("member");const id=m.id.slice(0,100);if(seen.has(id))throw Error("duplicate");seen.add(id);return{id,name:m.name.slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl:typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"",answer:typeof m.answer==="string"?m.answer.slice(0,100000):"",prompt:typeof m.prompt==="string"?m.prompt.slice(0,100000):""};});if(!confirm("現在の相談内容をバックアップの内容に置き換えます。よろしいですか？"))return;storeActive();save();writeAutoBackup(localStorage.getItem(STORAGE_KEY),"バックアップ読み込み前の自動保護");state={schemaVersion:CURRENT_SCHEMA_VERSION,accountMode:"personal",connectionMode:x.connectionMode==="manual"?"manual":x.connectionMode==="api"?"api":"both",question:typeof x.question==="string"?x.question.slice(0,100000):"",sharedPrompt:typeof x.sharedPrompt==="string"?x.sharedPrompt.slice(0,100000):"",reviewPrompt:typeof x.reviewPrompt==="string"?x.reviewPrompt.slice(0,100000):"",finalPrompt:typeof x.finalPrompt==="string"?x.finalPrompt.slice(0,100000):"",members,reviewResult:typeof x.reviewResult==="string"?x.reviewResult.slice(0,100000):"",finalAnswer:typeof x.finalAnswer==="string"?x.finalAnswer.slice(0,100000):"",activeMemberId:typeof x.activeMemberId==="string"?x.activeMemberId:""};activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;$("question").value=state.question;$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult;$("finalAnswer").value=state.finalAnswer;$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;render();save();alert("バックアップを読み込みました");}catch(err){alert("バックアップを読み込めませんでした。正しいAI TEAM 5のバックアップファイルか確認してください。");}finally{e.target.value="";}};
+$("resetData").onclick=()=>{if(!confirm("この相談内容と回答を消去しますか？"))return;try{storeActive();save();writeAutoBackup(localStorage.getItem(STORAGE_KEY),"リセット前の自動バックアップ");}catch(error){alert("バックアップを作れなかったため、リセットを中止しました。");return;}state={schemaVersion:CURRENT_SCHEMA_VERSION,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};activeId="chatgpt";localStorage.removeItem("ai-team-5-v2");localStorage.removeItem("ai-team-5-v3");$("question").value="";$("reviewResult").value="";$("finalAnswer").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";$("comparison").innerHTML="";render();};
 $("answer").addEventListener("input",()=>{const m=active();if(m){m.answer=$("answer").value;$("answerCount").textContent=state.members.filter(x=>x.answer.trim()).length+" / "+state.members.length+" 件入力済み";save();updateProgress();}});
 $("question").addEventListener("input",()=>{save();updateProgress();});$("reviewResult").addEventListener("input",()=>{save();updateProgress();});$("finalAnswer").addEventListener("input",()=>{save();updateProgress();});
-function init(){try{const old=JSON.parse(localStorage.getItem("ai-team-5-v3")||localStorage.getItem("ai-team-5-v2")||"null");if(old&&Array.isArray(old.members))state={...state,...old};else{const legacy=JSON.parse(localStorage.getItem("aiteam5")||"null");if(legacy){state.question=legacy.question||"";state.members=starter.map((m,i)=>({...m,answer:legacy.answers?.[i]||""}));state.finalAnswer=legacy.finalAnswer||"";}}}catch(e){}if(state.activeMemberId&&state.members.some(m=>m.id===state.activeMemberId))activeId=state.activeMemberId;$("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));render();}
+function init(){
+ try{
+  let raw=localStorage.getItem(STORAGE_KEY)||localStorage.getItem("ai-team-5-v2");
+  if(raw){
+   let old=JSON.parse(raw);
+   if(old&&Array.isArray(old.members)){
+    if(!old.schemaVersion){
+     try{writeAutoBackup(raw,"スキーマ版管理を始める前の移行バックアップ");}catch(backupError){console.warn("Migration backup could not be written",backupError);}
+     old={...old,schemaVersion:CURRENT_SCHEMA_VERSION};
+    }
+    state={...state,...old};
+   }else throw Error("保存データの形式が正しくありません");
+  }else{
+   const legacyRaw=localStorage.getItem("aiteam5");
+   if(legacyRaw){
+    try{writeAutoBackup(legacyRaw,"旧形式データの移行前バックアップ");}catch(backupError){console.warn("Legacy backup could not be written",backupError);}
+    const legacy=JSON.parse(legacyRaw);
+    state.question=legacy.question||"";
+    state.members=starter.map((m,i)=>({...m,answer:legacy.answers?.[i]||""}));
+    state.finalAnswer=legacy.finalAnswer||"";
+    state.schemaVersion=CURRENT_SCHEMA_VERSION;
+   }
+  }
+ }catch(error){
+  console.warn("Saved data could not be loaded; trying automatic backup",error);
+  try{
+   const backup=JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)||"null");
+   const recovered=backup&&typeof backup.data==="string"?JSON.parse(backup.data):null;
+   if(recovered&&Array.isArray(recovered.members))state={...state,...recovered};
+   const status=$("saveStatus");if(status)status.textContent="⚠ 保存データに問題があったため、自動バックアップから読み込みました";
+  }catch(recoveryError){const status=$("saveStatus");if(status)status.textContent="⚠ 保存データを読み込めません。上書きやリセットをせず、バックアップを確認してください";}
+ }
+ if(state.activeMemberId&&state.members.some(m=>m.id===state.activeMemberId))activeId=state.activeMemberId;
+ $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));render();
+ if(!state.schemaVersion){state.schemaVersion=CURRENT_SCHEMA_VERSION;save();}
+ checkStoragePersistence();
+}
 init();
 </script>
 <script>
