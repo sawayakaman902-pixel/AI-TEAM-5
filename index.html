@@ -288,11 +288,13 @@ function saveCurrentToHistory(){
  data.historyId=item.id;
  historyItems=historyItems.filter(x=>x.id!==item.id);
  historyItems.unshift(item);
+ historyItems=historyItems.slice(0,30);
  try{
   localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));
   state.historyId=item.id;state.tags=item.tags;save();renderHistory();
   alert("相談履歴に保存しました。");
- }catch(error){alert("履歴を保存できませんでした。履歴を整理するか、通常のJSONバックアップを書き出してください。");}
+  return true;
+ }catch(error){alert("履歴を保存できませんでした。履歴を整理するか、通常のJSONバックアップを書き出してください。");return false;}
 }
 function renderHistory(){
  const list=$("historyList");if(!list)return;
@@ -340,8 +342,7 @@ $("historySearch").oninput=renderHistory;
 $("historyTagFilter").onchange=renderHistory;
 $("newHistoryProject").onclick=()=>{
  if(!confirm("現在の相談を履歴に保存して、新しい相談を始めますか？"))return;
- saveCurrentToHistory();
- if(!state.question.trim())return;
+ if(!saveCurrentToHistory())return;
  state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};
  activeId=state.members[0].id;
  $("question").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";$("reviewResult").value="";$("finalAnswer").value="";$("comparison").innerHTML="";
