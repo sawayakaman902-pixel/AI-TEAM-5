@@ -22,7 +22,7 @@ self.addEventListener("fetch", event => {
 
   // Always check the network first for page navigation so GitHub Pages updates
   // appear promptly. Keep the last cached page as an offline fallback.
-  if (request.mode === "navigate" {
+  if (request.mode === "navigate") {
     event.respondWith((async () => {
       try {
         const response = await fetch(request, { cache: "no-store" });
