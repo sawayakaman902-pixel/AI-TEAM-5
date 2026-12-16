@@ -151,6 +151,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <div class="actions"><button class="secondary" id="copyProjectSummary">相談全体をまとめてコピー</button><button class="secondary" id="exportData">バックアップを書き出す</button><button class="secondary" id="importData">バックアップを読み込む</button><button class="secondary" id="restoreAutoBackup">自動バックアップから復元</button><button class="danger" id="resetData">この相談をリセット</button></div>
 <p id="storageStatus" class="notice">端末の保存領域を確認しています…</p>
 <button class="secondary" id="checkDataHealth" style="width:100%;margin-top:8px">保存データの健康診断（読み取り専用）</button>
+<button class="secondary" id="copyDataHealthReport" style="width:100%;margin-top:8px">診断レポートをコピー</button>
 <div id="dataHealthResult" class="notice" aria-live="polite">診断はまだ実行していません。実行してもデータは変更されません。</div>
 <input id="fileInput" type="file" accept="application/json" hidden>
 <p class="muted">更新前のデータを端末内に自動バックアップします。さらに大切な相談は、定期的にJSONファイルを端末外にも保存してください。ブラウザのデータ削除や端末故障までは防げません。</p>
@@ -331,6 +332,7 @@ $("makeFinal").onclick=()=>{storeActive();$("finalPrompt").value="あなたはAI
 $("copyFinalPrompt").onclick=()=>copyText($("finalPrompt").value);
 $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n根拠・出典：\n"+(m.sources||"（未記録）")+"\n\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const evaluations=memberEvaluations.map(v=>"【"+v.memberName+"｜"+v.score+"/5】 "+(v.note||"")+" ("+(v.date||"")+")").join("\n");const decisions=(state.decisions||[]).map((d,i)=>(i+1)+". "+d.memberName+"\n採用意見："+d.opinion+"\n理由："+d.reason).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n\n【AIメンバー評価履歴】\n"+(evaluations||"（記録なし）")+"\n\n【採用意見の記録】\n"+(decisions||"（記録なし）")+"\n\n\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};
 $("exportData").onclick=()=>{storeActive();save();const blob=new Blob([JSON.stringify({...captureProject(),memberEvaluations,consultationHistory:historyItems,deletedMembers,schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:new Date().toISOString()},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);};
+let lastDataHealthReport="";
 function runDataHealthCheck(){
  const host=$("dataHealthResult");if(!host)return;
  const rows=[];
@@ -359,9 +361,16 @@ function runDataHealthCheck(){
   });
  }
  const good=rows.filter(x=>x.ok).length;
+ lastDataHealthReport=["AI TEAM 5 保存データ診断レポート",new Date().toLocaleString(),"確認項目："+good+"/"+rows.length,...rows.map(x=>(x.ok?"OK":"要確認")+"｜"+x.label+"｜"+x.detail),"※診断は読み取り専用です。内容の修復・削除・上書きは行っていません。"].join("\n");
  host.innerHTML='<b>診断結果：'+good+'/'+rows.length+'項目を確認</b>'+rows.map(x=>'<p style="margin:7px 0 0;color:'+(x.ok?'#8fffd0':'#ffd18a')+'">'+(x.ok?'✓ ':'⚠ ')+esc(x.label)+'：'+esc(x.detail)+'</p>').join("")+'<p class="muted">この診断は端末内の保存内容を読み取るだけです。問題が表示された場合も、ここでは修復・削除・上書きしません。大切なデータはJSONバックアップを端末外にも保存してください。</p>';
 }
 $("checkDataHealth").onclick=runDataHealthCheck;
+$("copyDataHealthReport").onclick=async()=>{
+ if(!lastDataHealthReport)runDataHealthCheck();
+ if(!lastDataHealthReport)return;
+ try{await navigator.clipboard.writeText(lastDataHealthReport);alert("診断レポートをコピーしました。個人の相談内容や回答本文は含まれていません。");}
+ catch(error){alert("コピーできませんでした。健康診断を実行して、画面の結果を確認してください。");}
+};
 async function checkStoragePersistence(){
  const el=$("storageStatus");if(!el)return;
  if(!navigator.storage){el.textContent="このブラウザでは保存領域の保護状況を確認できません。定期的にバックアップを書き出してください。";return;}
