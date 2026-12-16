@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-team-5-v17";
+const CACHE_NAME = "ai-team-5-v18";
 const APP_FILES = ["./", "./index.html", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", event => {
@@ -18,6 +18,27 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   const request = event.request;
+
+  // Receive text and links shared from other Android apps through the installed PWA.
+  if (request.method === "POST" && new URL(request.url).origin === self.location.origin &&
+      new URL(request.url).pathname.endsWith("/share-target/")) {
+    event.respondWith((async () => {
+      try {
+        const formData = await request.formData();
+        const target = new URL("./", self.registration.scope);
+        for (const key of ["sharedTitle", "sharedText", "sharedUrl"]) {
+          const value = formData.get(key);
+          if (typeof value === "string" && value.trim()) target.searchParams.set(key, value.trim().slice(0, 12000));
+        }
+        return Response.redirect(target.toString(), 303);
+      } catch (error) {
+        const target = new URL("./", self.registration.scope);
+        target.searchParams.set("shareError", "1");
+        return Response.redirect(target.toString(), 303);
+      }
+    })());
+    return;
+  }
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
 
   // Always check the network first for page navigation so GitHub Pages updates
