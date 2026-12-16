@@ -339,8 +339,9 @@ $("launchAllAI").onclick=()=>{
 
 const API_MODELS={gemini:"gemini-3.8-flash",geminiFallback:"gemini-3.5-flash-lite",groq:"openai/gpt-oss-20b"};
 $("clearApiKeys").onclick=()=>{$("geminiApiKey").value="";$("groqApiKey").value="";$("automaticRunStatus").textContent="APIキー欄を消去しました。";};
+async function apiFetch(url,options,timeoutMs=45000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{return await fetch(url,{...options,signal:controller.signal});}catch(error){if(error.name==="AbortError")throw new Error("APIの応答が45秒以内にありませんでした。通信混雑またはAPI側の遅延の可能性があります。");throw error;}finally{clearTimeout(timer);}}
 async function requestGeminiModel(key,model,prompt){
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})});
+ const response=await apiFetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})},45000);
  const data=await response.json();
  if(!response.ok){const error=new Error(data.error?.message||("HTTP "+response.status));error.status=response.status;throw error;}
  const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("回答が空でした");return answer;
@@ -365,7 +366,7 @@ async function callTeamApi(member,prompt){
  }
  if(member.apiProvider==="groq"){
   const key=$("groqApiKey").value.trim();if(!key)throw new Error("Groq APIキーが未入力です");
-  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})});
+  const response=await apiFetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})},45000);
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||("HTTP "+response.status));
   const answer=data.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("回答が空でした");return answer;
  }
@@ -390,7 +391,7 @@ $("runAutomaticAI").onclick=async()=>{
  let ok=0;const failures=[];
  results.forEach(result=>{if(result.answer){result.member.answer=result.answer;result.member.sources="API："+result.member.apiProvider+" / "+API_MODELS[result.member.apiProvider];ok++;}else failures.push(result.member.name+"："+result.error);});
  storeActive();save();render();$("showCompare").click();updateProgress();
- $("automaticRunStatus").textContent="完了："+ok+"人の回答を自動回収しました。"+(failures.length?" エラー："+failures.join(" / "):"");
+ $("automaticRunStatus").textContent="回答回収完了："+ok+"人。"+(failures.length?" エラー："+failures.join(" / "):"")+(ok>0?" 最終結論を作成しています…":"");
  if(ok>0){
   $("makeFinal").click();
   await runFinalSynthesis(false);
