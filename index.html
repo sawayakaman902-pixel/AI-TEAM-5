@@ -29,6 +29,7 @@ button.secondary{background:#183754;border:1px solid #315879;color:#e0efff}butto
 .notice{background:#102d48;border-left:3px solid var(--cyan);padding:10px 12px;border-radius:8px;color:#c9dced;font-size:12px;margin:10px 0}
 .warning{border-left-color:var(--warn);background:#332b20;color:#f7dfb5}.muted{color:var(--muted);font-size:11px}.count{color:var(--cyan);font-size:11px}.save-status{font-size:13px;font-weight:700;color:#8fffd0;background:#103b36;border:1px solid #2d927b;border-radius:10px;padding:10px 12px;margin:10px 0;min-height:40px;display:block}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07182a;border:1px solid #24496d;border-radius:10px;padding:11px;font:12px/1.6 system-ui;max-height:360px;overflow:auto}
+.history-card{background:#091b2e;border:1px solid #294967;border-radius:12px;padding:12px;min-width:0}.history-card h3{font-size:13px;margin:0 0 5px}.history-card p{font-size:11px;color:var(--muted);margin:4px 0}.history-tags{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.history-tag{font-size:10px;border:1px solid #315c83;color:#b9ddff;border-radius:20px;padding:2px 7px}
 .share-import{border:1px solid #3988c9;background:#102d48;border-radius:12px;padding:12px;margin:10px 0}.share-import p{font-size:12px;color:#d4e8fb;margin:6px 0 10px}.share-import[hidden]{display:none}
 hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background:#091b2e;border:1px solid #294967;border-radius:14px;padding:13px 15px;margin:12px 0 16px}.progress-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:12px}.progress-track{height:9px;background:#18334d;border-radius:20px;overflow:hidden;margin:9px 0}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#278fff,#53d6a7);border-radius:20px;transition:width .2s}.progress-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px}footer{text-align:center;color:#7892ac;font-size:10px;padding:18px}
 @media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
@@ -48,6 +49,16 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 </div>
 <div class="notice" id="connectionNote">両方モード：API接続の準備が整うまでは手動連携で利用できます。API実行には安全なサーバー側接続が別途必要です。</div>
 <p class="muted">この段階ではAPIキーを入力・保存しません。キーをブラウザやGitHubに置くと第三者に見られる危険があるためです。</p>
+</section>
+
+<section class="card">
+<h2>相談履歴 <small>HISTORY & SEARCH</small></h2>
+<p class="muted">相談を履歴として保存し、キーワードやタグで探せます。現在の相談は「履歴に保存」すると一覧に追加されます。</p>
+<div class="actions"><button id="saveHistory">現在の相談を履歴に保存</button><button class="secondary" id="newHistoryProject">新しい相談を開始</button></div>
+<label for="historySearch">履歴を検索</label><input id="historySearch" type="search" placeholder="相談テーマ・回答・タグで検索">
+<label for="historyTagFilter">タグで絞り込み</label><select id="historyTagFilter"><option value="">すべてのタグ</option></select>
+<div id="historyList" class="grid" style="margin-top:12px"></div>
+<p id="historyEmpty" class="muted">保存した相談はまだありません。</p>
 </section>
 
 <section class="card">
@@ -246,6 +257,97 @@ $("resetData").onclick=()=>{if(!confirm("この相談内容と回答を消去し
 $("answer").addEventListener("input",()=>{const m=active();if(m){m.answer=$("answer").value;$("answerCount").textContent=state.members.filter(x=>x.answer.trim()).length+" / "+state.members.length+" 件入力済み";save();updateProgress();}});
 $("question").addEventListener("input",()=>{save();updateProgress();});$("reviewResult").addEventListener("input",()=>{save();updateProgress();});$("finalAnswer").addEventListener("input",()=>{save();updateProgress();});
 
+
+const HISTORY_KEY="ai-team-5-project-history-v1";
+let historyItems=[];
+function loadHistory(){
+ try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=Array.isArray(raw)?raw.filter(x=>x&&typeof x.id==="string"&&typeof x.title==="string"&&x.data&&Array.isArray(x.data.members)):[];}
+ catch(error){historyItems=[];}
+ renderHistory();
+}
+function captureProject(){
+ storeActive();
+ const snapshot={...state,members:state.members.map(m=>({...m}))};
+ snapshot.question=$("question").value;
+ snapshot.sharedPrompt=$("sharedPrompt").value;
+ snapshot.reviewPrompt=$("reviewPrompt").value;
+ snapshot.finalPrompt=$("finalPrompt").value;
+ snapshot.reviewResult=$("reviewResult").value;
+ snapshot.finalAnswer=$("finalAnswer").value;
+ snapshot.activeMemberId=activeId;
+ return snapshot;
+}
+function saveCurrentToHistory(){
+ const data=captureProject();
+ if(!data.question.trim()&&!data.members.some(m=>(m.answer||"").trim())&&!data.reviewResult.trim()&&!data.finalAnswer.trim()){
+  alert("相談テーマや回答を入力してから保存してください。");return;
+ }
+ const title=data.question.trim().slice(0,100)||"タイトル未設定の相談";
+ const existing=historyItems.find(x=>x.id===data.historyId);
+ const item={id:data.historyId||("hist-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7)),title,updatedAt:new Date().toISOString(),tags:Array.isArray(data.tags)?data.tags:[],data};
+ data.historyId=item.id;
+ historyItems=historyItems.filter(x=>x.id!==item.id);
+ historyItems.unshift(item);
+ try{
+  localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));
+  state.historyId=item.id;state.tags=item.tags;save();renderHistory();
+  alert("相談履歴に保存しました。");
+ }catch(error){alert("履歴を保存できませんでした。履歴を整理するか、通常のJSONバックアップを書き出してください。");}
+}
+function renderHistory(){
+ const list=$("historyList");if(!list)return;
+ const search=($("historySearch").value||"").trim().toLocaleLowerCase();
+ const tag=$("historyTagFilter").value||"";
+ const tags=[...new Set(historyItems.flatMap(x=>Array.isArray(x.tags)?x.tags:[]))].sort();
+ const filter=$("historyTagFilter"),old=filter.value;
+ filter.innerHTML='<option value="">すべてのタグ</option>'+tags.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join("");
+ filter.value=tags.includes(old)?old:"";
+ const matches=historyItems.filter(item=>{
+  const blob=[item.title,...(item.tags||[]),item.data.question||"",...(item.data.members||[]).flatMap(m=>[m.name,m.role,m.answer||""]),item.data.reviewResult||"",item.data.finalAnswer||""].join(" ").toLocaleLowerCase();
+  return (!search||blob.includes(search))&&(!tag||(item.tags||[]).includes(tag));
+ });
+ $("historyEmpty").textContent=historyItems.length?(matches.length?"":"検索条件に一致する履歴はありません。"):"保存した相談はまだありません。";
+ list.innerHTML=matches.map(item=>'<article class="history-card"><h3>'+esc(item.title)+'</h3><p>'+esc(new Date(item.updatedAt).toLocaleString())+' · '+(item.data.members||[]).filter(m=>(m.answer||"").trim()).length+'件の回答</p><div class="history-tags">'+(item.tags||[]).map(t=>'<span class="history-tag">'+esc(t)+'</span>').join("")+'</div><div class="actions"><button data-history-load="'+esc(item.id)+'">この相談を開く</button><button class="secondary" data-history-tag="'+esc(item.id)+'">タグを編集</button><button class="danger" data-history-delete="'+esc(item.id)+'">削除</button></div></article>').join("");
+ list.querySelectorAll("[data-history-load]").forEach(b=>b.onclick=()=>loadHistoryItem(b.dataset.historyLoad));
+ list.querySelectorAll("[data-history-tag]").forEach(b=>b.onclick=()=>editHistoryTags(b.dataset.historyTag));
+ list.querySelectorAll("[data-history-delete]").forEach(b=>b.onclick=()=>deleteHistoryItem(b.dataset.historyDelete));
+}
+function loadHistoryItem(id){
+ const item=historyItems.find(x=>x.id===id);if(!item)return;
+ if(!confirm("現在の作業内容を保存してから、この履歴を開きます。よろしいですか？"))return;
+ storeActive();save();
+ state={...item.data,members:item.data.members.map(m=>({...m}))};
+ activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;
+ $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));
+ render();save();window.scrollTo({top:0,behavior:"smooth"});
+}
+function editHistoryTags(id){
+ const item=historyItems.find(x=>x.id===id);if(!item)return;
+ const answer=prompt("タグをカンマ区切りで入力してください（例：開発,調査,アイデア）",(item.tags||[]).join(","));
+ if(answer===null)return;
+ item.tags=[...new Set(answer.split(",").map(x=>x.trim().slice(0,30)).filter(Boolean))].slice(0,10);
+ try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
+ catch(error){alert("タグを保存できませんでした。");}
+}
+function deleteHistoryItem(id){
+ if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
+ historyItems=historyItems.filter(x=>x.id!==id);
+ try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
+ catch(error){alert("履歴を更新できませんでした。");}
+}
+$("saveHistory").onclick=saveCurrentToHistory;
+$("historySearch").oninput=renderHistory;
+$("historyTagFilter").onchange=renderHistory;
+$("newHistoryProject").onclick=()=>{
+ if(!confirm("現在の相談を履歴に保存して、新しい相談を始めますか？"))return;
+ saveCurrentToHistory();
+ if(!state.question.trim())return;
+ state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:""};
+ activeId=state.members[0].id;
+ $("question").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";$("reviewResult").value="";$("finalAnswer").value="";$("comparison").innerHTML="";
+ render();save();window.scrollTo({top:0,behavior:"smooth"});
+};
+
 let pendingSharedContent=null;
 function prepareSharedContent(){
  const params=new URLSearchParams(location.search);
@@ -311,6 +413,7 @@ function init(){
  checkStoragePersistence();
 }
 init();
+loadHistory();
 prepareSharedContent();
 </script>
 <script>
