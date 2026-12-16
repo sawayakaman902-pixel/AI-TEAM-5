@@ -341,34 +341,34 @@ $("launchAllAI").onclick=()=>{
 
 const API_MODELS={gemini:"gemini-3.8-flash",geminiFallback:"gemini-3.5-flash-lite",groq:"openai/gpt-oss-20b"};
 $("clearApiKeys").onclick=()=>{$("geminiApiKey").value="";$("groqApiKey").value="";$("automaticRunStatus").textContent="APIキー欄を消去しました。";};
-async function apiFetch(url,options,timeoutMs=45000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{return await fetch(url,{...options,signal:controller.signal});}catch(error){if(error.name==="AbortError")throw new Error("APIの応答が45秒以内にありませんでした。通信混雑またはAPI側の遅延の可能性があります。");throw error;}finally{clearTimeout(timer);}}
-async function requestGeminiModel(key,model,prompt){
- const response=await apiFetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})},45000);
+async function apiFetch(url,options,timeoutMs=45000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{return await fetch(url,{...options,signal:controller.signal});}catch(error){if(error.name==="AbortError")throw new Error("APIの応答が"+Math.round(timeoutMs/1000)+"秒以内にありませんでした。通信混雑またはAPI側の遅延の可能性があります。");throw error;}finally{clearTimeout(timer);}}
+async function requestGeminiModel(key,model,prompt,timeoutMs=45000){
+ const response=await apiFetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})},timeoutMs);
  const data=await response.json();
  if(!response.ok){const error=new Error(data.error?.message||("HTTP "+response.status));error.status=response.status;throw error;}
  const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("回答が空でした");return answer;
 }
-async function callGeminiWithRecovery(key,prompt){
+async function callGeminiWithRecovery(key,prompt,timeoutMs=45000){
  let lastError;
  for(let attempt=0;attempt<3;attempt++){
-  try{return await requestGeminiModel(key,API_MODELS.gemini,prompt);}
+  try{return await requestGeminiModel(key,API_MODELS.gemini,prompt,timeoutMs);}
   catch(error){lastError=error;if(error.status!==503&&!/high demand|overload|temporarily unavailable/i.test(error.message))throw error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));}
  }
  try{
-  const answer=await requestGeminiModel(key,API_MODELS.geminiFallback,prompt);
+  const answer=await requestGeminiModel(key,API_MODELS.geminiFallback,prompt,timeoutMs);
   return "【混雑時の代替モデル："+API_MODELS.geminiFallback+"で回答】\\n"+answer;
  }catch(fallbackError){
   throw new Error("Geminiの主モデルと代替モデルの両方が利用できませんでした。主モデル："+lastError.message+" / 代替モデル："+fallbackError.message);
  }
 }
-async function callTeamApi(member,prompt){
+async function callTeamApi(member,prompt,timeoutMs=45000){
  if(member.apiProvider==="gemini"){
   const key=$("geminiApiKey").value.trim();if(!key)throw new Error("Gemini APIキーが未入力です");
-  return await callGeminiWithRecovery(key,prompt);
+  return await callGeminiWithRecovery(key,prompt,timeoutMs);
  }
  if(member.apiProvider==="groq"){
   const key=$("groqApiKey").value.trim();if(!key)throw new Error("Groq APIキーが未入力です");
-  const response=await apiFetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})},45000);
+  const response=await apiFetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})},timeoutMs);
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||("HTTP "+response.status));
   const answer=data.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("回答が空でした");return answer;
  }
@@ -445,7 +445,7 @@ async function runFinalSynthesis(askConfirmation=true){
  $("finalSynthesisStatus").textContent="統括AIが回答を比較し、最終結論を作成しています…";
  try{
   const synthesizer={name:"AI TEAM 5 統括AI",role:"全回答の統合・矛盾確認・実行可能な最終判断",apiProvider:provider};
-  const result=await callTeamApi(synthesizer,$("finalPrompt").value);
+  const result=await callTeamApi(synthesizer,$("finalPrompt").value,90000);
   $("finalAnswer").value=result;
   save();updateProgress();
   $("finalSynthesisStatus").textContent="✓ 最終結論を自動作成し、端末に保存しました（"+(provider==="gemini"?"Gemini":"Groq")+"）。";
@@ -469,12 +469,12 @@ async function runPeerReviewAndSynthesis(){
  const button=$("runPeerReviewSynthesis");button.disabled=true;
  const status=$("finalSynthesisStatus");
  try{
-  status.textContent="第1段階：AI同士の相互レビューを実行しています…";
+  status.textContent="第1段階：AI同士の相互レビューを実行しています（1回最大90秒）…";
   const reviewResults=await Promise.all(reviewers.map(async reviewer=>{
    const peers=answered.filter(m=>m.id!==reviewer.id);
    const peerText=(peers.length?peers:answered).map(m=>"【"+m.name+"｜"+m.role+"】\n"+m.answer).join("\n\n");
    const prompt="あなたはAI TEAM 5の相互レビュー担当「"+reviewer.name+"」です。相談テーマに対する他のAIの回答を批判的かつ公平に検証してください。多数決や迎合は避け、根拠と論理を重視してください。\n\n【相談テーマ】\n"+$("question").value.trim()+"\n\n【レビュー対象の回答】\n"+peerText+"\n\n次の項目を具体的に日本語で整理してください。\n1. 賛成できる点とその理由\n2. 反対・疑問がある点とその理由\n3. 見落としている重要事項\n4. 事実誤認・根拠不足・矛盾の可能性（断定できない場合は可能性と明記）\n5. 追加で確認すべきこと\n6. 改善案\n出典を捏造せず、確認できないことは未確認と明記してください。";
-   try{return {name:reviewer.name,answer:await callTeamApi(reviewer,prompt)};}
+   try{return {name:reviewer.name,answer:await callTeamApi(reviewer,prompt,90000)};}
    catch(error){return {name:reviewer.name,error:String(error.message||error)};}
   }));
   const successful=reviewResults.filter(x=>x.answer);
