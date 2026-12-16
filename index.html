@@ -75,7 +75,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <div id="memberTabs" class="tabs"></div>
 <div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><div class="save-status" id="saveStatus" role="status" aria-live="polite">✓ 自動保存 ON｜入力内容はこの端末に自動保存されます</div>
 <label for="answer">選択中メンバーの回答</label><textarea id="answer" placeholder="AIから届いた回答を貼り付けてください"></textarea>
-<div class="actions"><button id="copyMemberPrompt">このAI用の質問文をコピー</button><button class="secondary" id="saveAnswer">回答を保存</button><button class="secondary" id="nextMember">次のメンバー</button></div>
+<div class="actions"><button id="copyMemberPrompt">このAI用の質問文をコピー</button><button class="secondary" id="openActiveAI">選択中のAIを開く ↗</button><button class="secondary" id="saveAnswer">回答を保存</button><button class="secondary" id="nextMember">次のメンバー</button></div>
 </section>
 
 <section class="card">
@@ -130,6 +130,7 @@ $("copyPrompt").onclick=()=>copyText($("sharedPrompt").value);
 $("saveWork").onclick=()=>{save();alert("この端末に保存しました");};
 $("addMember").onclick=()=>{const name=$("newName").value.trim(),role=$("newRole").value.trim(),providerUrl=$("newUrl").value.trim();if(!name)return alert("AI名を入力してください");if(providerUrl&&!/^https:\/\//i.test(providerUrl))return alert("URLは https:// から始まる公式サイトのURLを入力してください");const id="m-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7);state.members.push({id,name,role:role||"担当未設定",providerUrl,answer:""});activeId=id;$("newName").value="";$("newRole").value="";$("newUrl").value="";render();save();};
 $("copyMemberPrompt").onclick=()=>{const q=$("question").value.trim();if(!q)return alert("先に「02 相談テーマ」に相談内容を入力してください");const m=active();const prompt="あなたはAI TEAM 5のメンバー「"+m.name+"」です。担当分野："+m.role+"。\n他のAIの回答に引きずられず、独立して考えてください。\n\n【相談テーマ】\n"+q+"\n\n次の形式で日本語で回答してください。\n1. 結論\n2. 理由・根拠\n3. 具体的な実行手順\n4. 費用・制約・リスク\n5. 不確かな点・追加確認事項\n\n事実と推測を区別し、担当分野の専門性を活かしてください。";copyText(prompt);};\n$("saveAnswer").onclick=()=>{storeActive();save();render();alert("回答を保存しました");};
+$("openActiveAI").onclick=()=>{const m=active();const defaults={chatgpt:"https://chatgpt.com/",gemini:"https://gemini.google.com/app",claude:"https://claude.ai/",perplexity:"https://www.perplexity.ai/"};const url=m&&(m.providerUrl||defaults[m.id]||"");if(url&&url.startsWith("https://")){window.open(url,"_blank","noopener,noreferrer");}else{alert("このAIの公式URLが未登録です。03 AIメンバー管理で公式URLを登録してください。");}};
 $("nextMember").onclick=()=>{storeActive();const i=state.members.findIndex(m=>m.id===activeId);activeId=state.members[(i+1)%state.members.length].id;render();save();};
 $("showCompare").onclick=()=>{storeActive();save();$("comparison").innerHTML=state.members.map(m=>'<div class="member" style="margin:8px 0"><b>'+esc(m.name)+'</b><small>'+esc(m.role)+' · '+(m.answer?m.answer.length+"文字":"未回答")+'</small><pre>'+esc(m.answer||"回答はまだありません")+'</pre></div>').join("");};
 $("makeReview").onclick=()=>{storeActive();$("reviewPrompt").value="あなたはAI TEAM 5の独立した検証担当です。多数決ではなく根拠を重視し、誤りや矛盾を指摘してください。\n\n課題："+$("question").value+"\n\n"+answersText()+"\n\n次の順で回答：\n1. 一致点\n2. 意見の相違\n3. 事実誤認・根拠不足\n4. 追加確認事項\n5. 最も実現性の高い案と理由";};
