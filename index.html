@@ -51,6 +51,17 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <p class="muted">この段階ではAPIキーを入力・保存しません。キーをブラウザやGitHubに置くと第三者に見られる危険があるためです。</p>
 </section>
 
+<section class="card" id="apiConnectionCard">
+<h2>API接続設定 <small>AUTOMATIC AI</small></h2>
+<div class="notice warning">APIキーはアプリの保存データやGitHubには保存せず、この画面を開いている間だけ使用します。ただしブラウザから直接APIへ送るため、端末の拡張機能や開発者ツールから見える可能性があります。自分専用のキーを使い、利用上限を設定してください。</div>
+<label for="geminiApiKey">Google Gemini APIキー</label><input id="geminiApiKey" type="password" autocomplete="off" placeholder="Gemini APIキーを貼り付け">
+<p class="muted">取得先：<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> · モデル：gemini-3.8-flash</p>
+<label for="groqApiKey">Groq APIキー</label><input id="groqApiKey" type="password" autocomplete="off" placeholder="Groq APIキーを貼り付け">
+<p class="muted">取得先：<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq Console</a> · モデル：openai/gpt-oss-20b</p>
+<button class="secondary" id="clearApiKeys">APIキー欄を消去</button>
+<p class="muted">最初はGeminiとGroqに対応。無料枠や回数制限は各社のアカウント条件によります。</p>
+</section>
+
 <section class="card">
 <h2>相談履歴 <small>HISTORY & SEARCH</small></h2>
 <p class="muted">相談を履歴として保存し、キーワードやタグで探せます。現在の相談は「履歴に保存」すると一覧に追加されます。</p>
@@ -67,6 +78,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <div class="actions"><button id="makePrompt">各AIへの質問文を作る</button><button class="secondary" id="saveWork">保存</button></div>
 <label for="sharedPrompt">各AIに送る共通質問文</label><textarea id="sharedPrompt" readonly placeholder="質問文がここに表示されます"></textarea>
 <button class="secondary" id="copyPrompt" style="width:100%;margin-top:8px">質問文をコピー</button>
+<div class="actions"><button id="runAutomaticAI" style="width:100%">Gemini・Groqへ自動送信して回答を回収</button></div>
+<p class="muted" id="automaticRunStatus" aria-live="polite">対応するAPIキーを入力すると、質問送信から回答の保存まで自動で行います。</p>
 <div class="actions"><button id="launchAllAI" style="width:100%">全AIをまとめて開いて質問文をコピー</button></div>
 <p class="muted" id="launchAllStatus" aria-live="polite">登録済みAIの公式ページを開き、共通質問文をコピーします。各AIの画面で貼り付けて送信してください。AIへの自動送信ではありません。</p>
 </section>
@@ -164,7 +177,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論"},{id:"gemini",name:"Gemini",role:"調査・分析"},{id:"claude",name:"Claude",role:"論理・矛盾検証"},{id:"perplexity",name:"Perplexity",role:"情報源・調査"},{id:"muse",name:"Muse",role:"独自視点・発想"}];
+const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論",apiProvider:"none"},{id:"gemini",name:"Gemini",role:"調査・分析",apiProvider:"gemini"},{id:"claude",name:"Claude",role:"論理・矛盾検証",apiProvider:"none"},{id:"perplexity",name:"Perplexity",role:"情報源・調査",apiProvider:"none"},{id:"muse",name:"Muse",role:"独自視点・発想",apiProvider:"groq"}];
 let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:"",decisions:[]};
 let activeId="chatgpt";
 const STORAGE_KEY="ai-team-5-v3";
@@ -320,6 +333,47 @@ $("launchAllAI").onclick=()=>{
  $("launchAllStatus").textContent="対象："+names+"。質問文をコピーしました。各AIの画面で入力欄を長押しして貼り付け、送信してください。"+(missing.length?" URL未登録："+missing.map(m=>m.name).join("・")+"。":"")+(opened<targets.length?" 一部の画面がブラウザにブロックされた可能性があります。下のAIメンバー一覧から個別に開いてください。":"");
  save();
 };
+
+const API_MODELS={gemini:"gemini-3.8-flash",groq:"openai/gpt-oss-20b"};
+$("clearApiKeys").onclick=()=>{$("geminiApiKey").value="";$("groqApiKey").value="";$("automaticRunStatus").textContent="APIキー欄を消去しました。";};
+async function callTeamApi(member,prompt){
+ if(member.apiProvider==="gemini"){
+  const key=$("geminiApiKey").value.trim();if(!key)throw new Error("Gemini APIキーが未入力です");
+  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+API_MODELS.gemini+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||("HTTP "+response.status));
+  const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("回答が空でした");return answer;
+ }
+ if(member.apiProvider==="groq"){
+  const key=$("groqApiKey").value.trim();if(!key)throw new Error("Groq APIキーが未入力です");
+  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||("HTTP "+response.status));
+  const answer=data.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("回答が空でした");return answer;
+ }
+ throw new Error("API未接続のメンバーです");
+}
+let apiRunBusy=false;
+$("runAutomaticAI").onclick=async()=>{
+ if(apiRunBusy)return;
+ const question=$("question").value.trim();if(!question)return alert("先に相談テーマを入力してください。");
+ storeActive();save();
+ const targets=state.members.filter(m=>m.apiProvider==="gemini"||m.apiProvider==="groq");
+ if(!targets.length)return alert("自動接続できるメンバーがいません。");
+ const available=targets.filter(m=>m.apiProvider==="gemini"?$("geminiApiKey").value.trim():$("groqApiKey").value.trim());
+ if(!available.length)return alert("GeminiまたはGroqのAPIキーを入力してください。キーは保存されません。");
+ if(!confirm(available.length+"人のAIへ質問を送信します。API利用枠を消費する場合があります。相談内容を外部サービスへ送信してよいですか？"))return;
+ apiRunBusy=true;const button=$("runAutomaticAI");button.disabled=true;
+ $("automaticRunStatus").textContent="送信中… "+available.length+"人の回答を待っています。";
+ const results=await Promise.all(available.map(async member=>{
+  const prompt="あなたはAI TEAM 5のメンバー「"+member.name+"」です。担当分野："+member.role+"。他のAIの回答に影響されず独立して考えてください。\n\n相談テーマ：\n"+question+"\n\n日本語で、1.結論 2.理由・根拠 3.実行手順 4.費用・制約・リスク 5.不確かな点 6.根拠・出典（確認できない場合は未確認と明記）の順で回答してください。事実と推測を区別し、出典を捏造しないでください。";
+  try{return {member:member,answer:await callTeamApi(member,prompt)};}catch(error){return {member:member,error:String(error.message||error)};}
+ }));
+ let ok=0;const failures=[];
+ results.forEach(result=>{if(result.answer){result.member.answer=result.answer;result.member.sources="API："+result.member.apiProvider+" / "+API_MODELS[result.member.apiProvider];ok++;}else failures.push(result.member.name+"："+result.error);});
+ storeActive();save();render();$("showCompare").click();updateProgress();
+ $("automaticRunStatus").textContent="完了："+ok+"人の回答を自動回収しました。"+(failures.length?" エラー："+failures.join(" / "):"");
+ apiRunBusy=false;button.disabled=false;
+};
+
 $("saveWork").onclick=()=>{save();alert("この端末に保存しました");};
 const teamTemplates={
  planning:[["企画AI","アイデア・企画立案"],["批判AI","弱点・反対意見の発見"],["分析AI","実現性・費用の分析"],["統括AI","意見の整理と結論"]],
