@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-team-5-v4";
+const CACHE_NAME = "ai-team-5-v5";
 const APP_FILES = ["./", "./index.html", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", event => {
