@@ -146,6 +146,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <p id="decisionEmpty" class="muted">採用記録はまだありません。</p>
 </section>
 
+<section class="card" id="deliverablesSection"><h2>08　結論を資料にする <small>VISUAL REPORT</small></h2><p class="muted">現在の相談テーマ・各AIの回答・検証結果・最終結論を使って、見せるための資料を作成します。</p><div class="actions"><button id="previewDeliverables">資料の内容をプレビュー</button><button class="secondary" id="exportDiagram">図解をPNGで保存</button></div><div class="actions"><button id="exportPowerPoint">PowerPoint（.pptx）を書き出す</button><button class="secondary" id="exportPdf">PDFにする（印刷画面）</button></div><div id="deliverableStatus" class="notice" aria-live="polite">最終結論を入力して「資料の内容をプレビュー」を押してください。</div><div id="deliverablePreview" class="history-card" style="display:none;margin-top:10px"></div><p class="muted">図解PNGとPDFは端末内で作成します。PowerPointの作成には初回のみインターネット接続が必要です。資料には相談内容や回答が含まれるため、共有先に注意してください。</p></section>
 <section class="card">
 <h2>データ管理 <small>BACKUP</small></h2>
 <div class="actions"><button class="secondary" id="copyProjectSummary">相談全体をまとめてコピー</button><button class="secondary" id="exportData">バックアップを書き出す</button><button class="secondary" id="importData">バックアップを読み込む</button><button class="secondary" id="restoreAutoBackup">自動バックアップから復元</button><button class="danger" id="resetData">この相談をリセット</button></div>
@@ -579,6 +580,58 @@ $("importSharedContent").onclick=()=>{
  pendingSharedContent=null;$("shareImportNotice").hidden=true;
 };
 $("dismissSharedContent").onclick=()=>{pendingSharedContent=null;$("shareImportNotice").hidden=true;};
+
+
+function getDeliverableData(){
+ storeActive();
+ const clean=s=>String(s||"").trim();
+ return {question:clean($("question").value||state.question)||"相談テーマ未設定",final:clean($("finalAnswer").value||state.finalAnswer),members:state.members.filter(m=>(m.answer||"").trim()).map(m=>({name:m.name,role:m.role,answer:clean(m.answer)})),review:clean($("reviewResult").value||state.reviewResult),decisions:Array.isArray(state.decisions)?state.decisions.slice(0,12):[],createdAt:new Date().toLocaleString()};
+}
+function dEsc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function dLines(s,max){return String(s||"").split(/\n+/).map(x=>x.replace(/^[\s・\-＊*•]+/,"").trim()).filter(Boolean).slice(0,max||6);}
+function previewDeliverables(){
+ const d=getDeliverableData();if(!d.final){$("deliverableStatus").textContent="先に「完成した結論」を入力してください。";$("deliverablePreview").style.display="none";return null;}
+ const points=dLines(d.final,8);$("deliverablePreview").style.display="block";
+ $("deliverablePreview").innerHTML="<b>"+dEsc(d.question)+"</b><p><strong>最終結論</strong></p><ul>"+points.map(x=>"<li>"+dEsc(x)+"</li>").join("")+"</ul><p>"+d.members.length+"人分のAI回答 · 検証結果："+(d.review?"あり":"なし")+" · 採用意見："+d.decisions.length+"件</p>";
+ $("deliverableStatus").textContent="資料の下書きを作成しました。内容を確認して保存できます。";return d;
+}
+function saveDFile(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+$("previewDeliverables").onclick=previewDeliverables;
+$("exportDiagram").onclick=()=>{
+ const d=previewDeliverables();if(!d)return;
+ const esc=dEsc(d.question).slice(0,80),final=dLines(d.final,4).join(" / ").slice(0,110);
+ const labels=[["相談テーマ",esc],["AIの意見",d.members.length+"人の回答を比較"],["検証・採用",d.review?"相互検証結果あり":d.decisions.length+"件の採用記録"],["最終結論",final]];
+ let blocks="";labels.forEach((n,i)=>{const y=105+i*140;blocks+='<rect x="100" y="'+y+'" width="800" height="92" rx="18" fill="'+(i===3?"#123f70":"#102b49")+'" stroke="'+(i===3?"#61d2ff":"#278fff")+'" stroke-width="3"/><text x="135" y="'+(y+31)+'" fill="#61d2ff" font-size="19" font-weight="bold">'+n[0]+'</text><text x="135" y="'+(y+64)+'" fill="#eff7ff" font-size="17">'+n[1]+'</text>';if(i<3)blocks+='<path d="M500 '+(y+94)+' v42 m-10 -10 l10 12 10 -12" stroke="#61d2ff" stroke-width="4" fill="none"/>';});
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="680" viewBox="0 0 1000 680"><rect width="1000" height="680" rx="28" fill="#061222"/><text x="100" y="55" fill="#eff7ff" font-size="27" font-weight="bold">AI TEAM 5｜結論の全体像</text>'+blocks+'</svg>';
+ const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"})),img=new Image();
+ img.onload=()=>{const c=document.createElement("canvas");c.width=2000;c.height=1360;c.getContext("2d").drawImage(img,0,0,2000,1360);c.toBlob(b=>{if(b)saveDFile(b,"AI-TEAM-5-diagram.png");$("deliverableStatus").textContent=b?"図解PNGを保存しました。":"PNGを作成できませんでした。";});URL.revokeObjectURL(url);};
+ img.onerror=()=>{URL.revokeObjectURL(url);$("deliverableStatus").textContent="図解を画像に変換できませんでした。";};img.src=url;
+};
+let pptxLoadPromise=null;
+function loadPptx(){
+ if(window.PptxGenJS)return Promise.resolve();
+ if(!pptxLoadPromise)pptxLoadPromise=new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";s.onload=()=>window.PptxGenJS?resolve():reject(Error("library"));s.onerror=()=>reject(Error("network"));document.head.appendChild(s);});
+ return pptxLoadPromise;
+}
+$("exportPowerPoint").onclick=async()=>{
+ const d=previewDeliverables();if(!d)return;const b=$("exportPowerPoint");b.disabled=true;$("deliverableStatus").textContent="PowerPointを準備しています…";
+ try{
+  await loadPptx();const pptx=new window.PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.author="AI TEAM 5";pptx.subject=d.question;pptx.title="AI TEAM 5 最終結論";
+  const header=(s,t)=>{s.background={color:"061222"};s.addText("AI TEAM 5",{x:.55,y:.25,w:4,h:.35,fontSize:12,bold:true,color:"61D2FF"});s.addText(t,{x:9,y:.28,w:3.5,h:.3,fontSize:10,color:"A4BAD0",align:"right"});s.addShape(pptx.ShapeType.line,{x:.55,y:.78,w:12.2,h:0,line:{color:"24496D",width:1}});};
+  let s=pptx.addSlide();s.background={color:"061222"};s.addText("AI TEAM 5",{x:.8,y:1,w:10,h:.5,fontSize:22,bold:true,color:"61D2FF"});s.addText("最終結論レポート",{x:.8,y:1.8,w:11,h:.8,fontSize:32,bold:true,color:"FFFFFF"});s.addText(d.question,{x:.8,y:2.9,w:11.4,h:1.4,fontSize:22,color:"DCEBFA",fit:"shrink"});s.addText("作成："+d.createdAt,{x:.8,y:6.45,w:8,h:.3,fontSize:11,color:"A4BAD0"});
+  s=pptx.addSlide();header(s,"01｜結論");s.addText("最終結論",{x:.7,y:1.05,w:11.5,h:.55,fontSize:25,bold:true,color:"FFFFFF"});s.addText(d.final,{x:.8,y:1.85,w:11.6,h:4.9,fontSize:18,color:"EAF4FF",fit:"shrink",valign:"top",margin:.12});
+  s=pptx.addSlide();header(s,"02｜AIの意見");s.addText("参加AIの回答",{x:.7,y:1.05,w:11.5,h:.55,fontSize:25,bold:true,color:"FFFFFF"});const mt=d.members.length?d.members.map(m=>m.name+"（"+m.role+"）\n"+m.answer.slice(0,900)).join("\n\n"):"AI回答はまだありません。";s.addText(mt,{x:.8,y:1.8,w:11.6,h:5.1,fontSize:13,color:"EAF4FF",fit:"shrink",valign:"top",margin:.12});
+  s=pptx.addSlide();header(s,"03｜検証と採用");s.addText("相互検証",{x:.7,y:1.05,w:11.5,h:.45,fontSize:22,bold:true,color:"61D2FF"});s.addText(d.review||"検証結果は未入力です。",{x:.8,y:1.6,w:11.5,h:2.1,fontSize:14,color:"EAF4FF",fit:"shrink",valign:"top"});s.addText("採用した意見",{x:.7,y:4,w:11.5,h:.45,fontSize:22,bold:true,color:"61D2FF"});const dec=d.decisions.length?d.decisions.map(x=>"・"+x.memberName+"："+x.opinion+"（理由："+x.reason+"）").join("\n"):"採用記録はありません。";s.addText(dec,{x:.8,y:4.55,w:11.5,h:2.1,fontSize:12,color:"EAF4FF",fit:"shrink",valign:"top"});
+  s=pptx.addSlide();header(s,"04｜次の行動");s.addText("次に進めること",{x:.7,y:1.05,w:11.5,h:.55,fontSize:25,bold:true,color:"FFFFFF"});s.addText(dLines(d.final,6).map((x,i)=>(i+1)+". "+x).join("\n"),{x:.9,y:1.9,w:11.2,h:4.5,fontSize:20,color:"EAF4FF",fit:"shrink",valign:"top"});
+  await pptx.writeFile({fileName:"AI-TEAM-5-final-report-"+new Date().toISOString().slice(0,10)+".pptx"});$("deliverableStatus").textContent="PowerPointを書き出しました。端末のダウンロードを確認してください。";
+ }catch(e){$("deliverableStatus").textContent="PowerPointを作成できませんでした。インターネット接続を確認して、再度お試しください。";}finally{b.disabled=false;}
+};
+$("exportPdf").onclick=()=>{
+ const d=previewDeliverables();if(!d)return;const w=window.open("","_blank");if(!w){$("deliverableStatus").textContent="印刷画面を開けませんでした。Chromeのポップアップ設定を確認してください。";return;}
+ const parts=[["相談テーマ",d.question],["最終結論",d.final],["AIの意見",d.members.map(m=>m.name+"（"+m.role+"）\n"+m.answer).join("\n\n")||"回答なし"],["相互検証",d.review||"未入力"],["採用した意見",d.decisions.map(x=>x.memberName+"："+x.opinion+"\n理由："+x.reason).join("\n\n")||"記録なし"]];
+ w.document.write("<!doctype html><html lang='ja'><meta charset='utf-8'><title>AI TEAM 5 最終結論</title><style>body{font-family:system-ui,sans-serif;color:#17283b;line-height:1.7;margin:32px}h1{color:#1264a3}h2{border-bottom:2px solid #278fff;padding-bottom:6px;margin-top:28px}pre{white-space:pre-wrap;font:inherit}@media print{body{margin:18mm}section{break-inside:avoid}}</style><h1>AI TEAM 5｜最終結論レポート</h1><p>"+dEsc(d.createdAt)+"</p>"+parts.map(x=>"<section><h2>"+dEsc(x[0])+"</h2><pre>"+dEsc(x[1])+"</pre></section>").join("")+"</html>");
+ w.document.close();w.focus();setTimeout(()=>w.print(),400);
+};
 
 function init(){
  let needsMigration=false;
