@@ -134,6 +134,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <h2>06　最終結論 <small>FINAL SYNTHESIS</small></h2>
 <button id="makeFinal" style="width:100%">統括AIへの最終指示文を作る</button>
 <div class="actions"><button id="runFinalSynthesis" style="width:100%">接続中のAIで最終結論を自動作成</button></div>
+<div class="actions"><button id="runPeerReviewSynthesis" class="secondary" style="width:100%">AI同士の相互レビュー＋最終結論を自動作成</button></div>
+<p class="muted">接続中のAIが他のメンバーの回答を読み、賛成点・反対点・見落とし・追加確認事項を検証してから統括AIが結論を作ります。追加のAPI利用が発生します。</p>
 <p class="muted" id="finalSynthesisStatus" aria-live="polite">GeminiまたはGroqのAPIキーがあれば、回答と検証結果を統括して最終結論を作成します。</p>
 <label for="finalPrompt">最終指示文</label><textarea id="finalPrompt" readonly></textarea>
 <button class="secondary" id="copyFinalPrompt" style="width:100%;margin-top:8px">最終指示文をコピー</button>
@@ -454,6 +456,48 @@ async function runFinalSynthesis(askConfirmation=true){
  }
 }
 $("runFinalSynthesis").onclick=()=>runFinalSynthesis(true);
+async function runPeerReviewAndSynthesis(){
+ if(finalSynthesisBusy)return;
+ storeActive();
+ if(!$("question").value.trim())return alert("先に相談テーマを入力してください。");
+ const answered=state.members.filter(m=>(m.answer||"").trim());
+ if(answered.length<2)return alert("相互レビューには、回答済みのAIメンバーが2人以上必要です。");
+ const reviewers=state.members.filter(m=>(m.apiProvider==="gemini"||m.apiProvider==="groq")&&(m.apiProvider==="gemini"?$("geminiApiKey").value.trim():$("groqApiKey").value.trim()));
+ if(!reviewers.length)return alert("GeminiまたはGroqに接続したAIとAPIキーが必要です。");
+ if(!confirm(reviewers.length+"人の接続AIに相互レビューを依頼し、その結果を統括AIへ送って最終結論を作成します。通常の最終結論作成よりAPI利用回数が増えます。続けますか？"))return;
+ finalSynthesisBusy=true;
+ const button=$("runPeerReviewSynthesis");button.disabled=true;
+ const status=$("finalSynthesisStatus");
+ try{
+  status.textContent="第1段階：AI同士の相互レビューを実行しています…";
+  const reviewResults=await Promise.all(reviewers.map(async reviewer=>{
+   const peers=answered.filter(m=>m.id!==reviewer.id);
+   const peerText=(peers.length?peers:answered).map(m=>"【"+m.name+"｜"+m.role+"】\n"+m.answer).join("\n\n");
+   const prompt="あなたはAI TEAM 5の相互レビュー担当「"+reviewer.name+"」です。相談テーマに対する他のAIの回答を批判的かつ公平に検証してください。多数決や迎合は避け、根拠と論理を重視してください。\n\n【相談テーマ】\n"+$("question").value.trim()+"\n\n【レビュー対象の回答】\n"+peerText+"\n\n次の項目を具体的に日本語で整理してください。\n1. 賛成できる点とその理由\n2. 反対・疑問がある点とその理由\n3. 見落としている重要事項\n4. 事実誤認・根拠不足・矛盾の可能性（断定できない場合は可能性と明記）\n5. 追加で確認すべきこと\n6. 改善案\n出典を捏造せず、確認できないことは未確認と明記してください。";
+   try{return {name:reviewer.name,answer:await callTeamApi(reviewer,prompt)};}
+   catch(error){return {name:reviewer.name,error:String(error.message||error)};}
+  }));
+  const successful=reviewResults.filter(x=>x.answer);
+  const failed=reviewResults.filter(x=>x.error);
+  if(!successful.length)throw new Error("相互レビューを完了できませんでした："+failed.map(x=>x.name+"："+x.error).join(" / "));
+  const reviewText="【AI TEAM 5｜自動相互レビュー】\n"+successful.map(x=>"■ "+x.name+" のレビュー\n"+x.answer).join("\n\n")+(failed.length?"\n\n【レビュー未完了】\n"+failed.map(x=>x.name+"："+x.error).join("\n"):"");
+  $("reviewResult").value=reviewText;
+  state.reviewResult=reviewText;
+  save();
+  $("makeFinal").click();
+  status.textContent="第2段階：相互レビューを保存しました。統括AIが指摘を反映して最終結論を作成しています…";
+  const synthesizer={name:"AI TEAM 5 統括AI",role:"独立回答と相互レビューを統合し、矛盾・根拠不足・実行可能性を検証する",apiProvider:reviewers[0].apiProvider};
+  const finalResult=await callTeamApi(synthesizer,$("finalPrompt").value);
+  $("finalAnswer").value=finalResult;
+  save();updateProgress();
+  status.textContent="✓ 相互レビュー"+successful.length+"件を保存し、指摘を反映した最終結論を作成しました。"+(failed.length?" 未完了レビュー："+failed.map(x=>x.name).join("・"):"");
+ }catch(error){
+  status.textContent="途中で停止しました："+String(error.message||error)+"。既に保存した回答・レビューは保持しています。再試行できます。";
+ }finally{
+  finalSynthesisBusy=false;button.disabled=false;
+ }
+}
+$("runPeerReviewSynthesis").onclick=runPeerReviewAndSynthesis;
 $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n根拠・出典：\n"+(m.sources||"（未記録）")+"\n\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const evaluations=memberEvaluations.map(v=>"【"+v.memberName+"｜"+v.score+"/5】 "+(v.note||"")+" ("+(v.date||"")+")").join("\n");const decisions=(state.decisions||[]).map((d,i)=>(i+1)+". "+d.memberName+"\n採用意見："+d.opinion+"\n理由："+d.reason).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n\n【AIメンバー評価履歴】\n"+(evaluations||"（記録なし）")+"\n\n【採用意見の記録】\n"+(decisions||"（記録なし）")+"\n\n\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};
 $("exportData").onclick=()=>{try{storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...captureProject(),memberEvaluations,consultationHistory:historyItems,deletedMembers,schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
 let lastDataHealthReport="";
