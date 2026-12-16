@@ -1,0 +1,14 @@
+{
+  "name": "AI TEAM 5",
+  "short_name": "AI TEAM 5",
+  "description": "複数のAIの回答を集めて比較・検証する個人用ワークスペース",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#061222",
+  "theme_color": "#071426",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
