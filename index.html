@@ -1,140 +1,39 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#071426">
-<title>AI TEAM 5</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#071426">
+<title>AI TEAM 5 | Multi-AI Collaboration</title>
 <style>
-:root{--bg:#071426;--panel:#0d2038;--panel2:#102944;--line:#24476b;--blue:#258bff;--cyan:#55c7ff;--text:#eef6ff;--muted:#9bb2ca;--green:#45d6a0}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% -10%,#123d69 0,transparent 35%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;line-height:1.55}
-header{padding:22px 18px 16px;border-bottom:1px solid var(--line);background:#08182bdc;position:sticky;top:0;z-index:5;backdrop-filter:blur(12px)}
-.brand{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#38a4ff,#104b9b);display:grid;place-items:center;font-size:23px;box-shadow:0 0 25px #1679d955}
-h1{font-size:21px;letter-spacing:.08em;margin:0}.tag{font-size:10px;color:var(--cyan);letter-spacing:.16em}.status{margin-left:auto;font-size:11px;color:var(--green);border:1px solid #287b69;border-radius:20px;padding:4px 8px}
-main{max-width:850px;margin:auto;padding:16px 14px 100px}.intro{color:var(--muted);font-size:13px;margin:4px 2px 18px}
-.card{background:linear-gradient(160deg,#102944,#0b1b30);border:1px solid var(--line);border-radius:17px;padding:16px;margin:13px 0;box-shadow:0 10px 28px #0002}
-h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}h2 span{color:var(--cyan);font-size:12px}
-label{display:block;font-size:12px;color:#b9cde2;margin:12px 0 6px}
-textarea,input{width:100%;border:1px solid #315578;background:#07182a;color:var(--text);border-radius:11px;padding:12px;font:inherit;font-size:14px;outline:none}
-textarea{min-height:110px;resize:vertical}textarea:focus,input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px #55c7ff22}
-button{border:0;border-radius:11px;padding:12px 14px;background:linear-gradient(110deg,#1674d4,#249eff);color:white;font-weight:700;font-size:14px;cursor:pointer}
-button.secondary{background:#183754;border:1px solid #315578;color:#dcecff}button.ghost{background:transparent;border:1px solid #315578;color:#b9d8f6}button.danger{background:#492a38;border:1px solid #8b435c}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1;min-width:130px}
-.small{font-size:11px;color:var(--muted)}.members{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:9px}
-.member{background:#0a1b2e;border:1px solid #254666;border-radius:12px;padding:11px}.member b{display:block;font-size:13px}.member small{color:var(--muted);font-size:11px}
-.tabs{display:flex;gap:7px;overflow:auto;padding:2px 0 10px}.tab{white-space:nowrap;background:#102944;border:1px solid #315578;color:#c7d9eb;padding:9px 12px;font-size:12px}.tab.active{background:#1767b5;border-color:#58baff;color:#fff}
-.airow{display:flex;justify-content:space-between;align-items:center;gap:8px}.counter{font-size:11px;color:var(--cyan)}
-.pill{display:inline-block;font-size:10px;color:#a9d7ff;border:1px solid #315c83;padding:3px 7px;border-radius:20px}
-.notice{background:#102e49;border-left:3px solid var(--cyan);padding:10px 12px;border-radius:8px;color:#c6d9eb;font-size:12px;margin:10px 0}
-footer{text-align:center;color:#6f8ba8;font-size:10px;padding:18px}
-hr{border:0;border-top:1px solid #24415e;margin:15px 0}
-@media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
-</style>
-</head>
-<body>
-<header><div class="brand"><div class="logo">✦</div><div><h1>AI TEAM 5</h1><div class="tag">FIVE MINDS. ONE ANSWER.</div></div><div class="status">LOCAL MODE</div></div></header>
-<main>
-<p class="intro">5つのAIの意見を集め、比較・検証し、最後に一つの結論へ。まずは無料の手動連携版です。</p>
-
-<section class="card">
-<h2>01　相談テーマ <span>QUESTION</span></h2>
-<label for="question">5つのAIに相談する内容</label>
-<textarea id="question" placeholder="例：初心者が無料で始められるAIアプリ開発の方法を比較して"></textarea>
-<div class="actions"><button id="makePrompt">共通質問文を作る</button><button class="secondary" id="save">保存</button></div>
-<div class="notice">使い方：質問文をコピーし、各AIアプリに一人ずつ送信します。返ってきた回答を下の欄に貼り付けてください。</div>
-<label>各AIに送る共通指示</label>
-<textarea id="sharedPrompt" readonly placeholder="ここに共通質問文が作成されます"></textarea>
-<button class="secondary" id="copyPrompt" style="width:100%;margin-top:8px">共通質問文をコピー</button>
-</section>
-
-<section class="card">
-<h2>02　AIメンバー <span>FIVE ROLES</span></h2>
-<div class="members">
-<div class="member"><b>01 ChatGPT</b><small>統括・最終結論</small></div>
-<div class="member"><b>02 Gemini</b><small>調査・分析</small></div>
-<div class="member"><b>03 Claude</b><small>論理・矛盾検証</small></div>
-<div class="member"><b>04 Perplexity</b><small>情報源・調査</small></div>
-<div class="member"><b>05 Muse</b><small>独自視点・発想</small></div>
-</div>
-<p class="small">※Museは利用するサービス・接続方法を後から確定できます。各AIの回答欄は名前を変更せずに使えます。</p>
-</section>
-
-<section class="card">
-<h2>03　回答を集める <span>COLLECT</span></h2>
-<div class="tabs" id="tabs"></div>
-<div class="airow"><b id="aiName">ChatGPT の回答</b><span class="counter" id="count">0 / 5 件入力済み</span></div>
-<label for="answer">このAIから届いた回答を貼り付け</label>
-<textarea id="answer" placeholder="AIの回答をここに貼り付けてください"></textarea>
-<div class="actions"><button id="storeAnswer">この回答を保存</button><button class="secondary" id="nextAI">次のAIへ</button></div>
-<hr>
-<div id="answerStatus" class="small"></div>
-</section>
-
-<section class="card">
-<h2>04　比較・相互検証 <span>REVIEW</span></h2>
-<p class="small">回答を集めたら、比較表を確認し、検証用の指示文を作って各AIに送ります。</p>
-<div class="actions"><button id="compare">回答一覧を表示</button><button class="secondary" id="reviewPrompt">相互検証の指示文を作る</button></div>
-<div id="comparison" style="margin-top:12px"></div>
-<label>相互検証用の指示文</label>
-<textarea id="reviewText" readonly placeholder="ここに検証用の指示文が作成されます"></textarea>
-<button class="secondary" id="copyReview" style="width:100%;margin-top:8px">検証用指示文をコピー</button>
-<label for="reviewResult">相互検証をしたAIからの回答</label>
-<textarea id="reviewResult" placeholder="検証結果をここに貼り付けてください"></textarea>
-</section>
-
-<section class="card">
-<h2>05　最終結論 <span>FINAL SYNTHESIS</span></h2>
-<p class="small">相互検証後の意見を踏まえ、統括AIに最終結論を作らせます。</p>
-<button id="finalPrompt" style="width:100%">最終結論の指示文を作る</button>
-<label>統括AIに送る最終指示文</label>
-<textarea id="finalText" readonly placeholder="ここに最終統合用の指示文が作成されます"></textarea>
-<button class="secondary" id="copyFinal" style="width:100%;margin-top:8px">最終指示文をコピー</button>
-<label for="finalAnswer">完成した最終結論を保存</label>
-<textarea id="finalAnswer" placeholder="統括AIがまとめた最終結論を貼り付けてください"></textarea>
-<button id="saveFinal" style="width:100%;margin-top:8px">最終結論を保存</button>
-</section>
-
-<section class="card">
-<h2>データ管理 <span>MY WORK</span></h2>
-<div class="actions"><button class="secondary" id="export">内容をバックアップ</button><button class="secondary" id="importBtn">バックアップを読み込む</button><button class="danger" id="clear">この相談をリセット</button></div>
-<input type="file" id="fileInput" accept="application/json" hidden>
-<p class="small">入力内容はこの端末のブラウザ内に保存します。ブラウザのデータ削除や端末変更に備え、バックアップを保存してください。</p>
-</section>
-<footer>AI TEAM 5 · Manual Collaboration Edition · 端末内保存 / API接続なし</footer>
-</main>
+:root{color-scheme:dark;--bg:#061225;--panel:#0d2038;--panel2:#122b49;--line:#24476b;--blue:#258bff;--cyan:#65d2ff;--text:#eef6ff;--muted:#9bb2ca;--green:#45d6a0;--red:#ff8197}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% -10%,#123d69 0,transparent 35%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;line-height:1.55}header{padding:20px 16px 15px;border-bottom:1px solid var(--line);background:#08182bf2;position:sticky;top:0;z-index:5;backdrop-filter:blur(12px)}.brand{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#38a4ff,#104b9b);display:grid;place-items:center;font-size:23px;box-shadow:0 0 25px #1679d955}h1{font-size:21px;letter-spacing:.08em;margin:0}.tag{font-size:10px;color:var(--cyan);letter-spacing:.16em}.status{margin-left:auto;font-size:11px;color:var(--green);border:1px solid #287b69;border-radius:20px;padding:4px 8px}main{max-width:900px;margin:auto;padding:14px 13px 90px}.intro{color:var(--muted);font-size:13px;margin:5px 2px 18px}.card{background:linear-gradient(160deg,#102944,#0b1b30);border:1px solid var(--line);border-radius:17px;padding:15px;margin:13px 0;box-shadow:0 10px 28px #0002}h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}h2 span{color:var(--cyan);font-size:11px}label{display:block;font-size:12px;color:#b9cde2;margin:12px 0 6px}textarea,input{width:100%;border:1px solid #315578;background:#07182a;color:var(--text);border-radius:11px;padding:12px;font:inherit;font-size:14px;outline:none}textarea{min-height:105px;resize:vertical}textarea:focus,input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px #55c7ff22}button{border:0;border-radius:11px;padding:11px 13px;background:linear-gradient(110deg,#1674d4,#249eff);color:white;font-weight:700;font-size:13px;cursor:pointer}button.secondary{background:#183754;border:1px solid #315578;color:#dcecff}button.ghost{background:transparent;border:1px solid #315578;color:#b9d8f6}button.danger{background:#492a38;border:1px solid #8b435c}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.actions button{flex:1;min-width:125px}.small{font-size:11px;color:var(--muted)}.members{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px}.member{background:#0a1b2e;border:1px solid #254666;border-radius:12px;padding:11px;min-width:0}.member b{display:block;font-size:13px;overflow-wrap:anywhere}.member small{color:var(--muted);font-size:11px}.member-top{display:flex;justify-content:space-between;gap:6px;align-items:center}.member button{padding:6px 9px;font-size:11px}.tabs{display:flex;gap:7px;overflow:auto;padding:2px 0 10px}.tab{white-space:nowrap;background:#102944;border:1px solid #315578;color:#c7d9eb;padding:8px 11px;font-size:12px}.tab.active{background:#1767b5;border-color:#58baff;color:#fff}.airow{display:flex;justify-content:space-between;align-items:center;gap:8px}.counter{font-size:11px;color:var(--cyan)}.notice{background:#102e49;border-left:3px solid var(--cyan);padding:10px 12px;border-radius:8px;color:#c6d9eb;font-size:12px;margin:10px 0}.member-add{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}footer{text-align:center;color:#6f8ba8;font-size:10px;padding:18px}hr{border:0;border-top:1px solid #24415e;margin:15px 0}@media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
+</style></head>
+<body><header><div class="brand"><div class="logo">✦</div><div><h1>AI TEAM 5</h1><div class="tag">MANY MINDS. ONE ANSWER.</div></div><div class="status">LOCAL MODE</div></div></header>
+<main><p class="intro">複数のAIに同じ質問を送り、回答を集めて比較・検証し、最後に一つの結論へ。無料の手動連携版です。</p>
+<section class="card"><h2>01　相談テーマ <span>QUESTION</span></h2><label for="question">AIチームに相談する内容</label><textarea id="question" placeholder="例：初心者が無料で始められるAIアプリ開発の方法を比較して"></textarea><div class="actions"><button id="makePrompt">共通質問文を作る</button><button class="secondary" id="save">保存</button></div><div class="notice">共通質問文を各AIに送り、返ってきた回答を下の欄に貼り付けます。各AIは最初、ほかのAIの回答を見ずに独立して考えます。</div><label>各AIに送る共通指示</label><textarea id="sharedPrompt" readonly placeholder="ここに共通質問文が作成されます"></textarea><button class="secondary" id="copyPrompt" style="width:100%;margin-top:8px">共通質問文をコピー</button></section>
+<section class="card"><h2>02　AIメンバー <span id="memberCount">5 MEMBERS</span></h2><div class="members" id="members"></div><div class="member-add"><input id="newMember" maxlength="40" placeholder="追加するAI名（例：Copilot）"><button id="addMember">＋ 追加</button></div><p class="small">メンバーは自由に追加・削除できます。最初の5人はChatGPT、Gemini、Claude、Perplexity、Museです。最低1人は残してください。</p></section>
+<section class="card"><h2>03　回答を集める <span>COLLECT</span></h2><div class="tabs" id="tabs"></div><div class="airow"><b id="aiName">ChatGPT の回答</b><span class="counter" id="count">0 / 5 件入力済み</span></div><label for="answer">このAIから届いた回答を貼り付け</label><textarea id="answer" placeholder="AIの回答をここに貼り付けてください"></textarea><div class="actions"><button id="storeAnswer">この回答を保存</button><button class="secondary" id="nextAI">次のAIへ</button></div><hr><div id="answerStatus" class="small"></div></section>
+<section class="card"><h2>04　比較・相互検証 <span>REVIEW</span></h2><p class="small">回答を集めたら比較し、検証用の指示文を作って各AIに送ります。</p><div class="actions"><button id="compare">回答一覧を表示</button><button class="secondary" id="reviewPrompt">相互検証の指示文を作る</button></div><div id="comparison" style="margin-top:12px"></div><label>相互検証用の指示文</label><textarea id="reviewText" readonly placeholder="ここに検証用の指示文が作成されます"></textarea><button class="secondary" id="copyReview" style="width:100%;margin-top:8px">検証用指示文をコピー</button><label for="reviewResult">相互検証をしたAIからの回答</label><textarea id="reviewResult" placeholder="検証結果をここに貼り付けてください"></textarea></section>
+<section class="card"><h2>05　最終結論 <span>FINAL SYNTHESIS</span></h2><p class="small">相互検証後の意見を踏まえ、統括AIに最終結論を作らせます。</p><button id="finalPrompt" style="width:100%">最終結論の指示文を作る</button><label>統括AIに送る最終指示文</label><textarea id="finalText" readonly placeholder="ここに最終統合用の指示文が作成されます"></textarea><button class="secondary" id="copyFinal" style="width:100%;margin-top:8px">最終指示文をコピー</button><label for="finalAnswer">完成した最終結論を保存</label><textarea id="finalAnswer" placeholder="統括AIがまとめた最終結論を貼り付けてください"></textarea><button id="saveFinal" style="width:100%;margin-top:8px">最終結論を保存</button></section>
+<section class="card"><h2>データ管理 <span>MY WORK</span></h2><div class="actions"><button class="secondary" id="export">内容をバックアップ</button><button class="secondary" id="importBtn">バックアップを読み込む</button><button class="danger" id="clear">この相談をリセット</button></div><input type="file" id="fileInput" accept="application/json" hidden><p class="small">入力内容はこの端末のブラウザ内に保存します。端末変更やブラウザのデータ削除に備え、定期的にバックアップしてください。</p></section><footer>AI TEAM 5 · Flexible Manual Collaboration · 端末内保存 / API接続なし</footer></main>
 <script>
-const names=["ChatGPT","Gemini","Claude","Perplexity","Muse"];
-let current=0;
-let data={question:"",answers:["","","","",""],finalAnswer:""};
-const $=id=>document.getElementById(id);
-function load(){try{const x=JSON.parse(localStorage.getItem("aiteam5")||"null");if(x)data={...data,...x};}catch(e){} $("question").value=data.question||"";$("finalAnswer").value=data.finalAnswer||"";renderTabs();showAI();}
-function persist(){data.question=$("question").value;data.finalAnswer=$("finalAnswer").value;localStorage.setItem("aiteam5",JSON.stringify(data));updateCount();}
-function renderTabs(){$("tabs").innerHTML=names.map((n,i)=>`<button class="tab ${i===current?"active":""}" data-i="${i}">${i+1}. ${n} ${data.answers[i]?"✓":""}</button>`).join("");document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{saveCurrent();current=+b.dataset.i;showAI();});}
-function showAI(){$("aiName").textContent=names[current]+" の回答";$("answer").value=data.answers[current]||"";renderTabs();updateCount();}
-function saveCurrent(){data.answers[current]=$("answer").value;persist();renderTabs();}
-function updateCount(){$("count").textContent=data.answers.filter(x=>x.trim()).length+" / 5 件入力済み";}
-function allAnswers(){return names.map((n,i)=>`【${n}】\n${data.answers[i]||"（回答未入力）"}`).join("\n\n");}
-function copy(text){if(!text){alert("先に文章を作成してください");return;}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(()=>alert("コピーしました")).catch(()=>fallback(text));}else fallback(text);}
-function fallback(text){const t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();try{document.execCommand("copy");alert("コピーしました");}catch(e){alert("コピーできません。文章欄を長押ししてコピーしてください。");}t.remove();}
-$("makePrompt").onclick=()=>{const q=$("question").value.trim();if(!q){alert("相談内容を入力してください");return;}data.question=q;$("sharedPrompt").value=`あなたはAI TEAM 5のメンバーです。次の課題について、他のAIの回答を見ずに独立して考えてください。\n\n課題：${q}\n\n次の形式で日本語で回答してください。\n1. 結論\n2. 理由・根拠\n3. 実現する手順\n4. 費用・制約・リスク\n5. 他の案より優れている点\n6. 不確かな点・追加確認が必要な点\n\n事実と推測を区別し、確認できない情報を断定しないでください。`;persist();};
-$("copyPrompt").onclick=()=>(copy($("sharedPrompt").value));
-$("save").onclick=()=>{persist();alert("この端末に保存しました");};
-$("storeAnswer").onclick=()=>{saveCurrent();alert(names[current]+"の回答を保存しました");};
-$("nextAI").onclick=()=>{saveCurrent();current=(current+1)%5;showAI();};
-$("compare").onclick=()=>{saveCurrent();$("comparison").innerHTML=names.map((n,i)=>`<div class="member" style="margin:7px 0"><b>${n}</b><small>${data.answers[i].trim()?`入力済み・${data.answers[i].length}文字`:"未入力"}</small><div style="font-size:12px;margin-top:7px;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(data.answers[i].slice(0,900))}${data.answers[i].length>900?"…":""}</div></div>`).join("");};
-function escapeHTML(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-$("reviewPrompt").onclick=()=>{saveCurrent();$("reviewText").value=`あなたはAI TEAM 5の検証担当です。以下の5つの独立回答を読み、迎合せずに厳しく検証してください。\n\n課題：${$("question").value}\n\n${allAnswers()}\n\n次の形式で回答してください。\n1. 5つの回答で一致している点\n2. 意見が分かれている点\n3. 事実誤認・論理の飛躍・根拠不足\n4. 追加確認が必要な情報\n5. 最も実現性の高い案とその理由\n6. 各回答の改善提案\n\n多数決ではなく根拠の強さを重視してください。`;};
-$("copyReview").onclick=()=>copy($("reviewText").value);
-$("finalPrompt").onclick=()=>{saveCurrent();$("finalText").value=`あなたはAI TEAM 5の統括AIです。以下の課題と5つの回答、相互検証の結果を踏まえ、実行可能な最終結論を一つにまとめてください。\n\n課題：${$("question").value}\n\n【5つのAIの回答】\n${allAnswers()}\n\n【相互検証結果】\n${$("reviewResult").value || "（まだ入力されていません）"}\n\n次の順で日本語でまとめてください。\n1. 最終結論\n2. 採用した案と採用理由\n3. 採用しなかった案と理由\n4. 実行手順（初心者向けに番号付き）\n5. 費用・制約・リスク\n6. 未確認事項\n7. 次に行う具体的な一歩\n\n根拠が弱い点は断定せず、意見が割れた点は明示してください。`;};
-$("copyFinal").onclick=()=>copy($("finalText").value);
-$("saveFinal").onclick=()=>{persist();alert("最終結論を保存しました");};
-$("export").onclick=()=>{saveCurrent();const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="AI-TEAM-5-backup.json";a.click();URL.revokeObjectURL(a.href);};
-$("importBtn").onclick=()=>$("fileInput").click();
-$("fileInput").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!Array.isArray(x.answers)||x.answers.length!==5)throw Error();data={...data,...x};load();persist();alert("バックアップを読み込みました");}catch(err){alert("このバックアップは読み込めませんでした");}e.target.value="";};
-$("clear").onclick=()=>{if(confirm("この相談内容・5つの回答・最終結論を消去します。よろしいですか？")){data={question:"",answers:["","","","",""],finalAnswer:""};localStorage.removeItem("aiteam5");$("sharedPrompt").value="";$("reviewText").value="";$("finalText").value="";$("comparison").innerHTML="";load();}};
-$("answer").addEventListener("input",()=>{data.answers[current]=$("answer").value;updateCount();});
-$("question").addEventListener("input",persist);$("finalAnswer").addEventListener("input",persist);
-load();
-</script>
-</body>
-</html>
+const defaults=["ChatGPT","Gemini","Claude","Perplexity","Muse"];
+let current=0;let data={question:"",members:[...defaults],answers:{},finalAnswer:"",reviewResult:""};const $=id=>document.getElementById(id);
+function load(){try{const old=JSON.parse(localStorage.getItem("aiteam5")||"null");if(old){data={...data,...old};if(Array.isArray(old.answers)){const converted={};old.answers.forEach((v,i)=>{if(defaults[i])converted[defaults[i]]=v||""});data.answers=converted;}if(!Array.isArray(data.members)||!data.members.length)data.members=[...defaults];if(Array.isArray(data.answers))data.answers={};}}catch(e){}data.members=[...new Set(data.members.filter(x=>typeof x==="string"&&x.trim()))];if(!data.members.length)data.members=[...defaults];$("question").value=data.question||"";$("finalAnswer").value=data.finalAnswer||"";$("reviewResult").value=data.reviewResult||"";current=Math.min(current,data.members.length-1);renderAll();}
+function persist(){data.question=$("question").value;data.finalAnswer=$("finalAnswer").value;data.reviewResult=$("reviewResult").value;localStorage.setItem("aiteam5",JSON.stringify(data));updateCount();}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function renderAll(){renderMembers();renderTabs();showAI();updateCount();}
+function renderMembers(){$("memberCount").textContent=data.members.length+" MEMBERS";$("members").innerHTML=data.members.map((n,i)=>`<div class="member"><div class="member-top"><b>${String(i+1).padStart(2,"0")} ${esc(n)}</b><button class="danger" data-remove="${i}" aria-label="${esc(n)}を削除">削除</button></div><small>${i===0?"統括・最終結論":"独立回答・比較検証"}</small></div>`).join("");document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>removeMember(+b.dataset.remove));}
+function renderTabs(){$("tabs").innerHTML=data.members.map((n,i)=>`<button class="tab ${i===current?"active":""}" data-i="${i}">${i+1}. ${esc(n)} ${data.answers[n]?.trim()?"✓":""}</button>`).join("");document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{saveCurrent();current=+b.dataset.i;showAI();});}
+function showAI(){$("aiName").textContent=data.members[current]+" の回答";$("answer").value=data.answers[data.members[current]]||"";renderTabs();updateCount();}
+function saveCurrent(){if(data.members[current])data.answers[data.members[current]]=$("answer").value;persist();renderMembers();renderTabs();}
+function updateCount(){const n=data.members.filter(x=>(data.answers[x]||"").trim()).length;$ ("count").textContent=n+" / "+data.members.length+" 件入力済み";}
+function allAnswers(){return data.members.map((n,i)=>`【${n}】\n${data.answers[n]||"（回答未入力）"}`).join("\n\n");}
+function removeMember(i){if(data.members.length<=1){alert("メンバーは最低1人必要です。");return;}const name=data.members[i];if(!confirm("「"+name+"」をメンバーから削除しますか？保存済みの回答も削除されます。"))return;delete data.answers[name];data.members.splice(i,1);if(current>=data.members.length)current=data.members.length-1;persist();renderAll();}
+function copy(text){if(!text){alert("先に文章を作成してください");return;}if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>alert("コピーしました")).catch(()=>fallback(text));}else fallback(text);}function fallback(text){const t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();try{document.execCommand("copy");alert("コピーしました");}catch(e){alert("コピーできません。文章欄を長押ししてコピーしてください。");}t.remove();}
+$("addMember").onclick=()=>{const n=$("newMember").value.trim();if(!n){alert("追加するAIの名前を入力してください。");return;}if(data.members.some(x=>x.toLowerCase()===n.toLowerCase())){alert("同じ名前のメンバーがすでにいます。");return;}data.members.push(n);$("newMember").value="";current=data.members.length-1;persist();renderAll();};
+$("newMember").addEventListener("keydown",e=>{if(e.key==="Enter")$("addMember").click();});
+$("makePrompt").onclick=()=>{const q=$("question").value.trim();if(!q){alert("相談内容を入力してください");return;}data.question=q;$("sharedPrompt").value=`あなたはAIチームのメンバーです。次の課題について、他のAIの回答を見ずに独立して考えてください。\n\n課題：${q}\n\n次の形式で日本語で回答してください。\n1. 結論\n2. 理由・根拠\n3. 実現する手順\n4. 費用・制約・リスク\n5. 不確かな点・追加確認が必要な点\n\n事実と推測を区別し、確認できない情報を断定しないでください。`;persist();};$("copyPrompt").onclick=()=>copy($("sharedPrompt").value);$("save").onclick=()=>{persist();alert("この端末に保存しました。");};$("storeAnswer").onclick=()=>{saveCurrent();alert(data.members[current]+"の回答を保存しました。");};$("nextAI").onclick=()=>{saveCurrent();current=(current+1)%data.members.length;showAI();};$("compare").onclick=()=>{saveCurrent();$("comparison").innerHTML=data.members.map(n=>`<div class="member" style="margin:7px 0"><b>${esc(n)}</b><small>${(data.answers[n]||"").trim()?`入力済み・${data.answers[n].length}文字`:"未入力"}</small><div style="font-size:12px;margin-top:7px;white-space:pre-wrap;overflow-wrap:anywhere">${esc((data.answers[n]||"").slice(0,900))}${(data.answers[n]||"").length>900?"…":""}</div></div>`).join("");};
+$("reviewPrompt").onclick=()=>{saveCurrent();$("reviewText").value=`あなたはAIチームの検証担当です。以下の独立回答を読み、迎合せずに厳しく検証してください。\n\n課題：${$("question").value}\n\n${allAnswers()}\n\n次の形式で回答してください。\n1. 回答で一致している点\n2. 意見が分かれている点\n3. 事実誤認・論理の飛躍・根拠不足\n4. 追加確認が必要な情報\n5. 最も実現性の高い案と理由\n6. 各回答の改善提案\n\n多数決ではなく根拠の強さを重視してください。`;};$("copyReview").onclick=()=>copy($("reviewText").value);
+$("finalPrompt").onclick=()=>{saveCurrent();$("finalText").value=`あなたはAIチームの統括AIです。以下の課題と各AIの回答、相互検証結果を踏まえ、実行可能な最終結論を一つにまとめてください。\n\n課題：${$("question").value}\n\n【各AIの回答】\n${allAnswers()}\n\n【相互検証結果】\n${$("reviewResult").value||"（まだ入力されていません）"}\n\n次の順で日本語でまとめてください。\n1. 最終結論\n2. 採用した案と理由\n3. 採用しなかった案と理由\n4. 実行手順（初心者向けに番号付き）\n5. 費用・制約・リスク\n6. 未確認事項\n7. 次に行う具体的な一歩\n\n根拠が弱い点は断定せず、意見が割れた点は明示してください。`;};$("copyFinal").onclick=()=>copy($("finalText").value);$("saveFinal").onclick=()=>{persist();alert("最終結論を保存しました。");};
+$("export").onclick=()=>{saveCurrent();const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="AI-TEAM-5-backup.json";a.click();URL.revokeObjectURL(a.href);};$("importBtn").onclick=()=>$("fileInput").click();$("fileInput").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!Array.isArray(x.members)||!x.answers||typeof x.answers!=="object")throw Error();data={...data,...x};load();persist();alert("バックアップを読み込みました。");}catch(err){alert("このバックアップは読み込めませんでした。");}e.target.value="";};$("clear").onclick=()=>{if(confirm("この相談内容・回答・最終結論を消去します。メンバー設定は残します。よろしいですか？")){data.question="";data.answers={};data.finalAnswer="";data.reviewResult="";localStorage.removeItem("aiteam5");$("sharedPrompt").value="";$("reviewText").value="";$("finalText").value="";$("comparison").innerHTML="";load();}};
+$("answer").addEventListener("input",()=>{if(data.members[current])data.answers[data.members[current]]=$("answer").value;updateCount();});$("question").addEventListener("input",persist);$("finalAnswer").addEventListener("input",persist);$("reviewResult").addEventListener("input",persist);load();
+</script></body></html>
