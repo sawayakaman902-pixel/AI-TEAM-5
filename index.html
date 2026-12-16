@@ -133,6 +133,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <section class="card">
 <h2>06　最終結論 <small>FINAL SYNTHESIS</small></h2>
 <button id="makeFinal" style="width:100%">統括AIへの最終指示文を作る</button>
+<div class="actions"><button id="runFinalSynthesis" style="width:100%">接続中のAIで最終結論を自動作成</button></div>
+<p class="muted" id="finalSynthesisStatus" aria-live="polite">GeminiまたはGroqのAPIキーがあれば、回答と検証結果を統括して最終結論を作成します。</p>
 <label for="finalPrompt">最終指示文</label><textarea id="finalPrompt" readonly></textarea>
 <button class="secondary" id="copyFinalPrompt" style="width:100%;margin-top:8px">最終指示文をコピー</button>
 <label for="finalAnswer">完成した結論</label><textarea id="finalAnswer" placeholder="統括AIの最終結論を保存"></textarea>
@@ -389,6 +391,10 @@ $("runAutomaticAI").onclick=async()=>{
  results.forEach(result=>{if(result.answer){result.member.answer=result.answer;result.member.sources="API："+result.member.apiProvider+" / "+API_MODELS[result.member.apiProvider];ok++;}else failures.push(result.member.name+"："+result.error);});
  storeActive();save();render();$("showCompare").click();updateProgress();
  $("automaticRunStatus").textContent="完了："+ok+"人の回答を自動回収しました。"+(failures.length?" エラー："+failures.join(" / "):"");
+ if(ok>0){
+  $("makeFinal").click();
+  await runFinalSynthesis(false);
+ }
  apiRunBusy=false;button.disabled=false;
 };
 
@@ -420,6 +426,33 @@ $("makeReview").onclick=()=>{storeActive();$("reviewPrompt").value="あなたは
 $("copyReview").onclick=()=>copyText($("reviewPrompt").value);
 $("makeFinal").onclick=()=>{storeActive();$("finalPrompt").value="あなたはAI TEAM 5の統括AIです。課題、各AIの回答、相互検証を踏まえ、実行可能な最終結論を一つにまとめてください。\n\n課題："+$("question").value+"\n\n【各AIの回答】\n"+answersText()+"\n\n【相互検証】\n"+$("reviewResult").value+"\n\n日本語で、1.最終結論 2.採用理由 3.不採用案と理由 4.初心者向け実行手順 5.費用・制約・リスク 6.未確認事項 7.次の一歩、の順で回答してください。";save();updateProgress();};
 $("copyFinalPrompt").onclick=()=>copyText($("finalPrompt").value);
+let finalSynthesisBusy=false;
+async function runFinalSynthesis(askConfirmation=true){
+ if(finalSynthesisBusy)return;
+ storeActive();
+ if(!$("question").value.trim())return alert("先に相談テーマを入力してください。");
+ const hasAnswers=state.members.some(m=>(m.answer||"").trim());
+ if(!hasAnswers)return alert("先に04でAIの回答を集めてください。");
+ if(!$("finalPrompt").value.trim())$("makeFinal").click();
+ const provider=$("geminiApiKey").value.trim()?"gemini":$("groqApiKey").value.trim()?"groq":"";
+ if(!provider)return alert("GeminiまたはGroqのAPIキーを入力してください。");
+ if(askConfirmation&&!confirm("AIの回答と相互検証結果を統括AIへ送信し、最終結論を作成します。API利用枠を消費する場合があります。続けますか？"))return;
+ finalSynthesisBusy=true;
+ const button=$("runFinalSynthesis");button.disabled=true;
+ $("finalSynthesisStatus").textContent="統括AIが回答を比較し、最終結論を作成しています…";
+ try{
+  const synthesizer={name:"AI TEAM 5 統括AI",role:"全回答の統合・矛盾確認・実行可能な最終判断",apiProvider:provider};
+  const result=await callTeamApi(synthesizer,$("finalPrompt").value);
+  $("finalAnswer").value=result;
+  save();updateProgress();
+  $("finalSynthesisStatus").textContent="✓ 最終結論を自動作成し、端末に保存しました（"+(provider==="gemini"?"Gemini":"Groq")+"）。";
+ }catch(error){
+  $("finalSynthesisStatus").textContent="自動作成できませんでした："+String(error.message||error)+"。回答は保存されています。時間をおいて再試行してください。";
+ }finally{
+  finalSynthesisBusy=false;button.disabled=false;
+ }
+}
+$("runFinalSynthesis").onclick=()=>runFinalSynthesis(true);
 $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n根拠・出典：\n"+(m.sources||"（未記録）")+"\n\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const evaluations=memberEvaluations.map(v=>"【"+v.memberName+"｜"+v.score+"/5】 "+(v.note||"")+" ("+(v.date||"")+")").join("\n");const decisions=(state.decisions||[]).map((d,i)=>(i+1)+". "+d.memberName+"\n採用意見："+d.opinion+"\n理由："+d.reason).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n\n【AIメンバー評価履歴】\n"+(evaluations||"（記録なし）")+"\n\n【採用意見の記録】\n"+(decisions||"（記録なし）")+"\n\n\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};
 $("exportData").onclick=()=>{try{storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...captureProject(),memberEvaluations,consultationHistory:historyItems,deletedMembers,schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
 let lastDataHealthReport="";
