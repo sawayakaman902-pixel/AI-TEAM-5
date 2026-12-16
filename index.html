@@ -80,7 +80,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 
 <section class="card">
 <h2>05　比較・相互検証 <small>REVIEW</small></h2>
-<div class="actions"><button id="showCompare">回答一覧を表示</button><button class="secondary" id="makeReview">相互検証文を作る</button></div>
+<div class="actions"><button id="showCompare">回答一覧を表示</button><button class="secondary" id="copyAllAnswers">全員の回答をまとめてコピー</button><button class="secondary" id="makeReview">相互検証文を作る</button></div>
 <div id="comparison"></div>
 <label for="reviewPrompt">相互検証用の指示文</label><textarea id="reviewPrompt" readonly></textarea>
 <button class="secondary" id="copyReview" style="width:100%;margin-top:8px">検証文をコピー</button>
@@ -133,6 +133,7 @@ $("copyMemberPrompt").onclick=()=>{const q=$("question").value.trim();if(!q)retu
 $("openActiveAI").onclick=()=>{const m=active();const defaults={chatgpt:"https://chatgpt.com/",gemini:"https://gemini.google.com/app",claude:"https://claude.ai/",perplexity:"https://www.perplexity.ai/"};const url=m&&(m.providerUrl||defaults[m.id]||"");if(url&&url.startsWith("https://")){window.open(url,"_blank","noopener,noreferrer");}else{alert("このAIの公式URLが未登録です。03 AIメンバー管理で公式URLを登録してください。");}};
 $("nextMember").onclick=()=>{storeActive();const i=state.members.findIndex(m=>m.id===activeId);activeId=state.members[(i+1)%state.members.length].id;render();save();};
 $("showCompare").onclick=()=>{storeActive();save();$("comparison").innerHTML=state.members.map(m=>'<div class="member" style="margin:8px 0"><b>'+esc(m.name)+'</b><small>'+esc(m.role)+' · '+(m.answer?m.answer.length+"文字":"未回答")+'</small><pre>'+esc(m.answer||"回答はまだありません")+'</pre></div>').join("");};
+$("copyAllAnswers").onclick=()=>{storeActive();save();const filled=state.members.filter(m=>(m.answer||"").trim()).length;if(!filled)return alert("まだ回答がありません。先に04で回答を集めてください。");const pack="【AI TEAM 5｜回答まとめ】\n相談テーマ："+($("question").value.trim()||"未設定")+"\n回答："+filled+" / "+state.members.length+"人\n\n"+answersText();copyText(pack);};
 $("makeReview").onclick=()=>{storeActive();$("reviewPrompt").value="あなたはAI TEAM 5の独立した検証担当です。多数決ではなく根拠を重視し、誤りや矛盾を指摘してください。\n\n課題："+$("question").value+"\n\n"+answersText()+"\n\n次の順で回答：\n1. 一致点\n2. 意見の相違\n3. 事実誤認・根拠不足\n4. 追加確認事項\n5. 最も実現性の高い案と理由";};
 $("copyReview").onclick=()=>copyText($("reviewPrompt").value);
 $("makeFinal").onclick=()=>{storeActive();$("finalPrompt").value="あなたはAI TEAM 5の統括AIです。課題、各AIの回答、相互検証を踏まえ、実行可能な最終結論を一つにまとめてください。\n\n課題："+$("question").value+"\n\n【各AIの回答】\n"+answersText()+"\n\n【相互検証】\n"+$("reviewResult").value+"\n\n日本語で、1.最終結論 2.採用理由 3.不採用案と理由 4.初心者向け実行手順 5.費用・制約・リスク 6.未確認事項 7.次の一歩、の順で回答してください。";};
