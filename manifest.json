@@ -1,7 +1,7 @@
 {
   "name": "AI TEAM 5",
   "short_name": "AI TEAM 5",
-  "description": "複数のAIの回答を集めて比較・検証する個人用ワークスペース",
+  "description": "複数のAIの回答を集めて比較・検証する個人用ワークスペース。Androidの共有メニューから文章やリンクを取り込めます。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
@@ -9,6 +9,21 @@
   "background_color": "#061222",
   "theme_color": "#071426",
   "icons": [
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
-  ]
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./share-target/",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "sharedTitle",
+      "text": "sharedText",
+      "url": "sharedUrl"
+    }
+  }
 }
