@@ -59,6 +59,14 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 
 <section class="card">
 <h2>03　AIメンバー管理 <small>FLEXIBLE TEAM</small></h2>
+<p class="muted">目的に合うチームをワンタップで追加できます。既存メンバーや回答は削除されません。</p>
+<div class="grid" id="teamTemplates">
+<button class="secondary" data-template="planning">企画チームを追加</button>
+<button class="secondary" data-template="learning">学習チームを追加</button>
+<button class="secondary" data-template="development">開発チームを追加</button>
+<button class="secondary" data-template="research">調査・検証チームを追加</button>
+</div>
+<div class="notice">テンプレートは担当役割の異なるAIメンバーを追加する機能です。実際のAI回答は、各AIに質問文を送って集めてください。</div>
 <p class="muted">最初の5人を登録済み。必要なAIを追加・削除できます。人数は5人に固定されません。</p>
 <div id="memberList" class="grid"></div>
 <hr>
@@ -130,6 +138,21 @@ $("connectionMode").onchange=()=>{const v=$("connectionMode").value;$("connectio
 $("makePrompt").onclick=()=>{const q=$("question").value.trim();if(!q)return alert("相談内容を入力してください");$("sharedPrompt").value="あなたはAI TEAM 5のメンバーです。他のAIの回答を見ずに独立して考えてください。\n\n課題："+q+"\n\n日本語で次の形式で回答してください。\n1. 結論\n2. 理由・根拠\n3. 実現手順\n4. 費用・制約・リスク\n5. 不確かな点\n\n事実と推測を区別してください。";save();};
 $("copyPrompt").onclick=()=>copyText($("sharedPrompt").value);
 $("saveWork").onclick=()=>{save();alert("この端末に保存しました");};
+const teamTemplates={
+ planning:[["企画AI","アイデア・企画立案"],["批判AI","弱点・反対意見の発見"],["分析AI","実現性・費用の分析"],["統括AI","意見の整理と結論"]],
+ learning:[["先生AI","初心者向けの解説"],["問題作成AI","理解度チェック問題の作成"],["添削AI","回答の採点・添削"],["解説AI","間違いの理由と復習案"]],
+ development:[["設計AI","要件整理・設計"],["実装AI","実装方針・コード案"],["レビューAI","不具合・セキュリティ確認"],["テストAI","テスト項目・検証"]],
+ research:[["調査AI","情報収集・論点整理"],["事実確認AI","根拠・出典の確認"],["反論AI","矛盾・反対意見の検証"],["統括AI","合意点・相違点の整理"]]
+};
+document.querySelectorAll("[data-template]").forEach(button=>button.onclick=()=>{
+ const key=button.dataset.template, rows=teamTemplates[key];
+ if(!rows)return;
+ const stamp=Date.now().toString(36);
+ rows.forEach((item,index)=>state.members.push({id:"tpl-"+key+"-"+stamp+"-"+index,name:item[0],role:item[1],answer:""}));
+ activeId=state.members[state.members.length-rows.length].id;
+ render();save();
+ alert(rows.length+"人のメンバーを追加しました。既存のメンバーと回答はそのまま残っています。");
+});
 $("addMember").onclick=()=>{const name=$("newName").value.trim(),role=$("newRole").value.trim(),providerUrl=$("newUrl").value.trim();if(!name)return alert("AI名を入力してください");if(providerUrl&&!/^https:\/\//i.test(providerUrl))return alert("URLは https:// から始まる公式サイトのURLを入力してください");const id="m-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7);state.members.push({id,name,role:role||"担当未設定",providerUrl,answer:""});activeId=id;$("newName").value="";$("newRole").value="";$("newUrl").value="";render();save();};
 $("makeMemberPrompt").onclick=()=>{const q=$("question").value.trim();if(!q)return alert("先に「02 相談テーマ」に相談内容を入力してください");const m=active();m.prompt="あなたはAI TEAM 5のメンバー「"+m.name+"」です。担当分野："+m.role+"。\n他のAIの回答に引きずられず、独立して考えてください。\n\n【相談テーマ】\n"+q+"\n\n次の形式で日本語で回答してください。\n1. 結論\n2. 理由・根拠\n3. 具体的な実行手順\n4. 費用・制約・リスク\n5. 不確かな点・追加確認事項\n\n事実と推測を区別し、担当分野の専門性を活かしてください。";$("memberPrompt").value=m.prompt;save();};\n$("copyMemberPrompt").onclick=()=>copyText(active().prompt||$("memberPrompt").value);\n$("saveAnswer").onclick=()=>{storeActive();save();render();alert("回答を保存しました");};
 $("openActiveAI").onclick=()=>{const m=active();const defaults={chatgpt:"https://chatgpt.com/",gemini:"https://gemini.google.com/app",claude:"https://claude.ai/",perplexity:"https://www.perplexity.ai/"};const url=m&&(m.providerUrl||defaults[m.id]||"");if(url&&url.startsWith("https://")){window.open(url,"_blank","noopener,noreferrer");}else{alert("このAIの公式URLが未登録です。03 AIメンバー管理で公式URLを登録してください。");}};
