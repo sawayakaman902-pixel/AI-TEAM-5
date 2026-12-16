@@ -171,13 +171,19 @@ function writeAutoBackup(raw,reason){
 function save(){
  state.question=$("question").value;state.sharedPrompt=$("sharedPrompt").value;state.reviewPrompt=$("reviewPrompt").value;state.finalPrompt=$("finalPrompt").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;state.schemaVersion=CURRENT_SCHEMA_VERSION;
  const serialized=JSON.stringify(state),status=$("saveStatus");
+ let backupOk=true;
  try{
   const previous=localStorage.getItem(STORAGE_KEY);
   if(previous&&previous!==serialized)writeAutoBackup(previous,"保存直前の自動バックアップ");
+ }catch(backupError){
+  backupOk=false;
+  console.warn("AI TEAM 5 automatic backup failed",backupError);
+ }
+ try{
   localStorage.setItem(STORAGE_KEY,serialized);
-  if(status)status.textContent="✓ 自動保存済み｜更新前のデータも保護しています";
+  if(status)status.textContent=backupOk?"✓ 自動保存済み｜更新前のデータも保護しています":"⚠ 今回の内容は保存済みですが、自動バックアップを作成できませんでした。JSONバックアップを書き出してください";
  }catch(error){
-  if(status)status.textContent="⚠ 保存できませんでした｜端末の空き容量を確認し、バックアップを書き出してください";
+  if(status)status.textContent="⚠ 自動保存できませんでした。以前の保存データは残しています。すぐにJSONバックアップを書き出し、端末の空き容量を確認してください";
   console.warn("AI TEAM 5 save failed",error);
  }
 }
