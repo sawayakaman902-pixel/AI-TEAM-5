@@ -221,7 +221,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論",apiProvider:"none"},{id:"gemini",name:"Gemini",role:"調査・分析",apiProvider:"gemini"},{id:"claude",name:"Claude",role:"論理・矛盾検証",apiProvider:"none"},{id:"perplexity",name:"Perplexity",role:"情報源・調査",apiProvider:"none"},{id:"muse",name:"Muse",role:"独自視点・発想",apiProvider:"groq"}];
+const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論",apiProvider:"none"},{id:"gemini",name:"Gemini",role:"調査・分析",apiProvider:"gemini"},{id:"claude",name:"Claude",role:"論理・矛盾検証",apiProvider:"none"},{id:"perplexity",name:"Perplexity",role:"情報源・調査",apiProvider:"none"},{id:"muse",name:"Groq",role:"独自視点・発想",apiProvider:"groq"}];
 let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:"",decisions:[]};
 let activeId="chatgpt";
 const STORAGE_KEY="ai-team-5-v3";
@@ -992,7 +992,7 @@ function init(){
    const status=$("saveStatus");if(status)status.textContent="⚠ 保存データに問題があったため、自動バックアップから読み込みました";
   }catch(recoveryError){const status=$("saveStatus");if(status)status.textContent="⚠ 保存データを読み込めません。上書きやリセットをせず、バックアップを確認してください";}
  }
- state.members.forEach(m=>{if(!m.apiProvider)m.apiProvider=({gemini:"gemini",muse:"groq"}[m.id]||"none");});
+ state.members.forEach(m=>{if(!m.apiProvider)m.apiProvider=({gemini:"gemini",muse:"groq"}[m.id]||"none");if(m.id==="muse"&&m.name!=="Groq"){m.name="Groq";m.apiProvider="groq";needsMigration=true;}});
   if(state.activeMemberId&&state.members.some(m=>m.id===state.activeMemberId))activeId=state.activeMemberId;
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));render();renderDecisions();
  if(needsMigration)save();
