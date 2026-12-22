@@ -392,7 +392,7 @@ $("runAutomaticAI").onclick=async()=>{
  }));
  let ok=0;const failures=[];
  results.forEach(result=>{if(result.answer){result.member.answer=result.answer;result.member.sources="API："+result.member.apiProvider+" / "+API_MODELS[result.member.apiProvider];ok++;}else failures.push(result.member.name+"："+result.error);});
- storeActive();save();render();$("showCompare").click();updateProgress();
+ save();render();$("showCompare").click();updateProgress();
  $("automaticRunStatus").textContent="回答回収完了："+ok+"人。"+(failures.length?" エラー："+failures.join(" / "):"")+(ok>0?" 最終結論を作成しています…":"");
  if(ok>0){
   $("makeFinal").click();
