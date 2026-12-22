@@ -32,6 +32,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07182a;border:1px so
 .history-card{background:#091b2e;border:1px solid #294967;border-radius:12px;padding:12px;min-width:0}.history-card h3{font-size:13px;margin:0 0 5px}.history-card p{font-size:11px;color:var(--muted);margin:4px 0}.history-tags{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.history-tag{font-size:10px;border:1px solid #315c83;color:#b9ddff;border-radius:20px;padding:2px 7px}
 .share-import{border:1px solid #3988c9;background:#102d48;border-radius:12px;padding:12px;margin:10px 0}.share-import p{font-size:12px;color:#d4e8fb;margin:6px 0 10px}.share-import[hidden]{display:none}
 hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background:#091b2e;border:1px solid #294967;border-radius:14px;padding:13px 15px;margin:12px 0 16px}.progress-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:12px}.progress-track{height:9px;background:#18334d;border-radius:20px;overflow:hidden;margin:9px 0}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#278fff,#53d6a7);border-radius:20px;transition:width .2s}.progress-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px}footer{text-align:center;color:#7892ac;font-size:10px;padding:18px}
+
+.room-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.room-toolbar select{flex:1;min-width:150px}.room-feed{display:grid;gap:9px;max-height:440px;overflow:auto;padding:3px}.room-msg{background:#091b2e;border:1px solid #294967;border-radius:12px;padding:11px}.room-msg.mine{border-color:#278fff;background:#0c2945}.room-msg .meta{display:flex;justify-content:space-between;gap:8px;color:#91b2cf;font-size:10px;margin-bottom:6px}.room-msg p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:13px}.room-compose{display:grid;gap:8px}.room-compose textarea{min-height:85px}
 @media(min-width:650px){main{padding-top:22px}.card{padding:20px}}
 </style>
 </head>
@@ -82,6 +84,21 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <p class="muted" id="automaticRunStatus" aria-live="polite">対応するAPIキーを入力すると、質問送信から回答の保存まで自動で行います。</p>
 <div class="actions"><button id="launchAllAI" style="width:100%">全AIをまとめて開いて質問文をコピー</button></div>
 <p class="muted" id="launchAllStatus" aria-live="polite">登録済みAIの公式ページを開き、共通質問文をコピーします。各AIの画面で貼り付けて送信してください。AIへの自動送信ではありません。</p>
+</section>
+
+<section class="card" id="teamRoomCard">
+<h2>チーム共通ルーム <small>SHARED WORKSPACE</small></h2>
+<p class="muted">相談ごとの会話を時系列で保存します。AIへの送信は既存の手動・自動接続を使い、この欄から勝手に送信することはありません。</p>
+<div class="room-toolbar">
+<select id="roomRecipient" aria-label="送信先"><option value="all">@全員（質問文を作成）</option></select>
+<button class="secondary" id="roomCopyPrompt">宛先別の質問文をコピー</button>
+</div>
+<div class="room-feed" id="roomFeed" aria-live="polite"><p class="muted">この相談の会話はまだありません。</p></div>
+<div class="room-compose">
+<textarea id="roomComposer" placeholder="チームへのメッセージを書く…&#10;例：@Gemini 最新情報を調べて。@Claude 矛盾点を確認して。"></textarea>
+<div class="actions"><button id="roomPost">ルームに投稿</button><button class="secondary" id="roomClearComposer">入力を消去</button></div>
+<p class="muted" id="roomStatus">投稿は端末内に保存されます。AIへの依頼はコピーして各AIへ送信するか、既存の自動接続機能を利用してください。</p>
+</div>
 </section>
 
 <section class="card">
@@ -832,6 +849,38 @@ $("exportPdf").onclick=()=>{
  w.document.close();w.focus();setTimeout(()=>w.print(),400);
 };
 
+
+function roomMessages(){if(!Array.isArray(state.roomMessages))state.roomMessages=[];return state.roomMessages;}
+function renderRoom(){
+ const feed=$("roomFeed"),select=$("roomRecipient");if(!feed||!select)return;
+ const previous=select.value;
+ select.innerHTML='<option value="all">@全員（質問文を作成）</option>'+state.members.map(m=>'<option value="'+esc(m.id)+'">@'+esc(m.name)+'</option>').join("");
+ if([...select.options].some(o=>o.value===previous))select.value=previous;
+ const messages=roomMessages();
+ const answerMessages=state.members.filter(m=>(m.answer||"").trim()).map(m=>({id:"answer-"+m.id,sender:m.name,kind:"AI回答（既存データ）",text:m.answer,createdAt:m.answerUpdatedAt||""}));
+ const all=[...messages,...answerMessages].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+ feed.innerHTML=all.length?all.map(m=>'<article class="room-msg '+(m.sender==="あなた"?"mine":"")+'"><div class="meta"><b>'+esc(m.sender||"メンバー")+' · '+esc(m.kind||"メッセージ")+'</b><span>'+esc(m.createdAt?new Date(m.createdAt).toLocaleString("ja-JP"):"日時不明")+'</span></div><p>'+esc(m.text||"")+'</p></article>').join(""):'<p class="muted">この相談の会話はまだありません。最初のメッセージを投稿してみよう。</p>';
+ feed.scrollTop=feed.scrollHeight;
+}
+function buildRoomPrompt(){
+ const text=$("roomComposer").value.trim(),target=$("roomRecipient").value;
+ if(!text){$("roomStatus").textContent="先にメッセージを入力してください。";return "";}
+ const selected=target==="all"?state.members:state.members.filter(m=>m.id===target);
+ const history=roomMessages().slice(-12).map(m=>m.sender+"："+m.text).join("\n");
+ return selected.map(m=>"あなたはAI TEAM 5のメンバー「"+m.name+"」です。担当："+m.role+"。\n相談テーマ："+(state.question||"未設定")+"\n直近のルーム会話：\n"+(history||"なし")+"\n\nあなた宛ての依頼：\n"+text+"\n\n独立して検討し、根拠・不確実性・具体案を分けて日本語で回答してください。").join("\n\n---\n\n");
+}
+$("roomPost").onclick=()=>{
+ const text=$("roomComposer").value.trim();if(!text){$("roomStatus").textContent="投稿内容を入力してください。";return;}
+ roomMessages().push({id:"msg-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),sender:"あなた",kind:"ルーム投稿",text,createdAt:new Date().toISOString(),recipient:$("roomRecipient").value});
+ save();$("roomComposer").value="";renderRoom();$("roomStatus").textContent="ルームに保存しました。AIへ依頼する場合は宛先を選び、質問文をコピーしてください。";
+};
+$("roomCopyPrompt").onclick=()=>{
+ const prompt=buildRoomPrompt();if(!prompt)return;
+ const fallback=()=>{const t=document.createElement("textarea");t.value=prompt;document.body.appendChild(t);t.select();try{document.execCommand("copy");$("roomStatus").textContent="宛先別の質問文をコピーしました。";}catch(e){$("roomStatus").textContent="コピーできませんでした。";}t.remove();};
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(prompt).then(()=>$("roomStatus").textContent="宛先別の質問文をコピーしました。").catch(fallback);else fallback();
+};
+$("roomClearComposer").onclick=()=>{$("roomComposer").value="";$("roomStatus").textContent="入力欄を消去しました。";};
+
 function init(){
  let needsMigration=false;
  try{
@@ -877,6 +926,7 @@ loadDeletedMembers();
 loadEvaluations();
 renderEvaluations();
 loadHistory();
+renderRoom();
 prepareSharedContent();
 </script>
 <script>
