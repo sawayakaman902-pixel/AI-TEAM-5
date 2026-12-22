@@ -113,7 +113,12 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <label for="memorySource">出典となるルーム投稿（任意）</label>
 <select id="memorySource"><option value="">出典を指定しない</option></select>
 <div class="actions"><button id="addMemory">承認待ちで保存</button></div>
-<label for="memorySearch">メモリーを検索</label><input id="memorySearch" type="search" placeholder="内容・種類で検索">
+<label for="memoryTargets">このメモリーを使うAI</label>
+<p class="muted">何も選ばなければ全AI共通です。AIを選ぶと、そのメンバー専用の記憶になります（複数選択可）。</p>
+<select id="memoryTargets" multiple size="5" aria-label="メモリーを使うAI"></select>
+<label for="memoryFilterMember">AI別にメモリーを絞り込む</label>
+<select id="memoryFilterMember"><option value="">すべてのAI</option></select>
+<label for="memorySearch">メモリーを検索</label><input id="memorySearch" type="search" placeholder="内容・種類・AI名で検索">
 <div id="memoryList" class="grid" style="margin-top:12px"></div>
 <p id="memoryEmpty" class="muted">共有メモリーはまだありません。</p>
 <p id="memoryStatus" class="muted" aria-live="polite">メモリーは端末内に保存されます。</p>
@@ -221,7 +226,7 @@ let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question
 let activeId="chatgpt";
 const STORAGE_KEY="ai-team-5-v3";
 const AUTO_BACKUP_KEY="ai-team-5-auto-backup-v1";
-const CURRENT_SCHEMA_VERSION=2;
+const CURRENT_SCHEMA_VERSION=3;
 function writeAutoBackup(raw,reason){
  if(!raw)return;
  const backup={schemaVersion:CURRENT_SCHEMA_VERSION,createdAt:new Date().toISOString(),reason,data:raw};
@@ -873,33 +878,48 @@ function roomMessages(){if(!Array.isArray(state.roomMessages))state.roomMessages
 function memoryItems(){if(!Array.isArray(state.memoryItems))state.memoryItems=[];return state.memoryItems;}
 function renderMemory(){
  const list=$("memoryList"),empty=$("memoryEmpty"),source=$("memorySource"),search=$("memorySearch");
- if(!list||!empty||!source)return;
+ const targets=$("memoryTargets"),filter=$("memoryFilterMember");
+ if(!list||!empty||!source||!targets||!filter)return;
  $("memoryEnabled").checked=state.memoryEnabled===true;
- const previous=source.value;
+ const previousSource=source.value;
  source.innerHTML='<option value="">出典を指定しない</option>'+roomMessages().map(m=>'<option value="'+esc(m.id)+'">'+esc((m.sender||"投稿者")+"："+(m.text||"").slice(0,70))+'</option>').join("");
- if([...source.options].some(o=>o.value===previous))source.value=previous;
- const q=(search?.value||"").trim().toLowerCase();
- const items=memoryItems().filter(m=>!q||(m.content+" "+m.category).toLowerCase().includes(q));
+ if([...source.options].some(o=>o.value===previousSource))source.value=previousSource;
+ const previousFilter=filter.value;
+ targets.innerHTML=state.members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name+'（'+m.role+'）')+'</option>').join("");
+ filter.innerHTML='<option value="">すべてのAI</option>'+state.members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join("");
+ if([...filter.options].some(o=>o.value===previousFilter))filter.value=previousFilter;
+ const q=(search?.value||"").trim().toLowerCase(),filterId=filter.value;
+ const items=memoryItems().filter(m=>{
+  const memberIds=Array.isArray(m.memberIds)?m.memberIds:[];
+  const memberNames=memberIds.map(id=>state.members.find(x=>x.id===id)?.name||id).join(" ");
+  const text=(m.content+" "+m.category+" "+memberNames).toLowerCase();
+  const applies=!filterId||memberIds.length===0||memberIds.includes(filterId);
+  return applies&&(!q||text.includes(q));
+ });
  const labels={decision:"決定事項",adopted:"採用した提案",task:"次の作業",pending:"保留・未解決",context:"目的・前提"};
  list.innerHTML=items.map(m=>{
   const sourceMessage=roomMessages().find(x=>m.sourceMessageIds?.includes(x.id));
   const status=m.approvalStatus==="approved"?"承認済み":"承認待ち";
   const date=m.updatedAt?new Date(m.updatedAt).toLocaleString("ja-JP"):"日時不明";
-  return '<article class="history-card"><div class="meta"><b>'+esc(labels[m.category]||"メモリー")+'</b><span class="pill">'+status+'</span></div><p style="white-space:pre-wrap;color:#eff7ff">'+esc(m.content)+'</p><p>更新：'+esc(date)+'</p>'+(sourceMessage?'<p>出典：'+esc((sourceMessage.sender||"投稿者")+"："+(sourceMessage.text||"").slice(0,120))+'</p>':'<p>出典：未指定</p>')+'<div class="actions">'+(m.approvalStatus==="approved"?'':'<button class="secondary" data-memory-approve="'+esc(m.id)+'">承認する</button>')+'<button class="danger" data-memory-delete="'+esc(m.id)+'">削除</button></div></article>';
+  const memberIds=Array.isArray(m.memberIds)?m.memberIds:[];
+  const targetLabel=memberIds.length?memberIds.map(id=>state.members.find(x=>x.id===id)?.name||id).join("・")+" 専用":"全AI共通";
+  return '<article class="history-card"><div class="meta"><b>'+esc(labels[m.category]||"メモリー")+'</b><span class="pill">'+status+'</span></div><p class="muted">適用先：'+esc(targetLabel)+'</p><p style="white-space:pre-wrap;color:#eff7ff">'+esc(m.content)+'</p><p>更新：'+esc(date)+'</p>'+(sourceMessage?'<p>出典：'+esc((sourceMessage.sender||"投稿者")+"："+(sourceMessage.text||"").slice(0,120))+'</p>':'<p>出典：未指定</p>')+'<div class="actions">'+(m.approvalStatus==="approved"?'':'<button class="secondary" data-memory-approve="'+esc(m.id)+'">承認する</button>')+'<button class="danger" data-memory-delete="'+esc(m.id)+'">削除</button></div></article>';
  }).join("");
  empty.hidden=items.length>0;
- if(!items.length)empty.textContent=memoryItems().length?"検索条件に一致するメモリーはありません。":"共有メモリーはまだありません。";
+ if(!items.length)empty.textContent=memoryItems().length?"条件に一致するメモリーはありません。":"共有メモリーはまだありません。";
  list.querySelectorAll("[data-memory-approve]").forEach(b=>b.onclick=()=>{const item=memoryItems().find(x=>x.id===b.dataset.memoryApprove);if(!item)return;item.approvalStatus="approved";item.approvedAt=new Date().toISOString();item.updatedAt=item.approvedAt;save();renderMemory();$("memoryStatus").textContent="メモリーを承認しました。";});
  list.querySelectorAll("[data-memory-delete]").forEach(b=>b.onclick=()=>{state.memoryItems=memoryItems().filter(x=>x.id!==b.dataset.memoryDelete);save();renderMemory();$("memoryStatus").textContent="メモリーを削除しました。";});
 }
 $("addMemory").onclick=()=>{
  const content=$("memoryContent").value.trim();if(!content){$("memoryStatus").textContent="メモリー内容を入力してください。";return;}
  const sourceId=$("memorySource").value;
- memoryItems().push({id:"memory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),category:$("memoryCategory").value,content,sourceMessageIds:sourceId?[sourceId]:[],approvalStatus:"pending",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+ const memberIds=[...$("memoryTargets").selectedOptions].map(option=>option.value);
+ memoryItems().push({id:"memory-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),category:$("memoryCategory").value,content,memberIds,sourceMessageIds:sourceId?[sourceId]:[],approvalStatus:"pending",createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
  $("memoryContent").value="";save();renderMemory();$("memoryStatus").textContent="承認待ちで保存しました。内容と出典を確認してから承認してください。";
 };
 $("memoryEnabled").onchange=()=>{state.memoryEnabled=$("memoryEnabled").checked;save();$("memoryStatus").textContent=state.memoryEnabled?"承認済みメモリーを質問文に含めます。":"質問文へのメモリー追加を停止しました。"};
 $("memorySearch").oninput=renderMemory;
+$("memoryFilterMember").onchange=renderMemory;
 
 function renderRoom(){
  const feed=$("roomFeed"),select=$("roomRecipient");if(!feed||!select)return;
@@ -917,8 +937,14 @@ function buildRoomPrompt(){
  if(!text){$("roomStatus").textContent="先にメッセージを入力してください。";return "";}
  const selected=target==="all"?state.members:state.members.filter(m=>m.id===target);
  const history=roomMessages().slice(-12).map(m=>m.sender+"："+m.text).join("\n");
- const approvedMemory=state.memoryEnabled===true?memoryItems().filter(m=>m.approvalStatus==="approved").map(m=>"・"+m.content).join("\n"):"";
- return selected.map(m=>"あなたはAI TEAM 5のメンバー「"+m.name+"」です。担当："+m.role+"。\n相談テーマ："+(state.question||"未設定")+"\n承認済み共有メモリー：\n"+(approvedMemory||"なし（または無効）")+"\n直近のルーム会話：\n"+(history||"なし")+"\n\nあなた宛ての依頼：\n"+text+"\n\n独立して検討し、根拠・不確実性・具体案を分けて日本語で回答してください。").join("\n\n---\n\n");
+ return selected.map(m=>{
+  const labels={decision:"決定事項",adopted:"採用案",task:"次の作業",pending:"保留事項",context:"目的・前提"};
+  const relevantMemory=state.memoryEnabled===true?memoryItems().filter(item=>item.approvalStatus==="approved"&&(!Array.isArray(item.memberIds)||item.memberIds.length===0||item.memberIds.includes(m.id))).map(item=>{
+   const source=roomMessages().find(message=>item.sourceMessageIds?.includes(message.id));
+   return "・["+ (labels[item.category]||"メモリー") + " / ID:"+item.id+"] "+item.content+(source?"（出典："+(source.sender||"投稿者")+"："+(source.text||"").slice(0,100)+"）":"");
+  }).join("\n"):"";
+  return "あなたはAI TEAM 5のメンバー「"+m.name+"」です。担当："+m.role+"。\n相談テーマ："+(state.question||"未設定")+"\nあなたに適用される承認済み共有メモリー：\n"+(relevantMemory||"なし（または無効）")+"\n直近のルーム会話：\n"+(history||"なし")+"\n\nあなた宛ての依頼：\n"+text+"\n\n独立して検討し、根拠・不確実性・具体案を分けて日本語で回答してください。";
+ }).join("\n\n---\n\n");
 }
 $("roomPost").onclick=()=>{
  const text=$("roomComposer").value.trim();if(!text){$("roomStatus").textContent="投稿内容を入力してください。";return;}
