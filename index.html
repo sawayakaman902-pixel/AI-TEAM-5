@@ -487,10 +487,13 @@ async function runPeerReviewAndSynthesis(){
   $("makeFinal").click();
   status.textContent="第2段階：相互レビューを保存しました。統括AIが指摘を反映して最終結論を作成しています…";
   const synthesizer={name:"AI TEAM 5 統括AI",role:"独立回答と相互レビューを統合し、矛盾・根拠不足・実行可能性を検証する",apiProvider:reviewers[0].apiProvider};
-  const finalResult=await callTeamApi(synthesizer,$("finalPrompt").value);
-  $("finalAnswer").value=finalResult;
+  const finalDraft=await callTeamApi(synthesizer,$("finalPrompt").value,90000);
+  status.textContent="第3段階：最終結論の根拠と各AIの評価を、元の回答全文と照合しています…";
+  const auditPrompt="あなたはAI TEAM 5の独立した品質監査担当です。以下の【元の相談・回答全文】と【最終結論の草案】を一文ずつ照合し、草案に含まれる誤読・事実誤認・根拠のない断定・回答内容との矛盾を修正してください。\n\n【絶対ルール】\n・回答済みAIは全員、名前を挙げて個別評価する。回答に実際に書かれた内容だけを根拠にする。\n・不採用理由は、元回答中の具体的な記述と照合できる場合だけ記載する。照合できない不採用理由は削除する。\n・元回答に自己紹介や得意分野があるのに「提示していない」と書くなど、本文と反対の評価を絶対に残さない。\n・実行手順が回答に存在する場合、「手順がない／不十分」と断定しない。手順の具体性を批評するなら、実際の記述を示す。\n・相談テーマと無関係なコード、API設定、料金、仕様を追加しない。元回答にある無関係な内容も、今回の結論に不要なら採用しない。\n・モデル名、料金、無料枠、知識期限、API仕様など、今回確認していない情報を事実として追加しない。\n・草案の内容をそのまま正当化せず、必ず元回答全文と照合する。判断できない点は「未確認」とする。\n・最終出力は修正済みの結論本文のみ。監査の説明や作業報告は付けない。\n\n【相談テーマ】\n"+$("question").value.trim()+"\n\n【元の回答全文】\n"+answersText()+"\n\n【相互レビュー】\n"+reviewText+"\n\n【監査対象の最終結論草案】\n"+finalDraft;
+  const auditedFinal=await callTeamApi(synthesizer,auditPrompt,90000);
+  $("finalAnswer").value=auditedFinal;
   save();updateProgress();
-  status.textContent="✓ 相互レビュー"+successful.length+"件を保存し、指摘を反映した最終結論を作成しました。"+(failed.length?" 未完了レビュー："+failed.map(x=>x.name).join("・"):"");
+  status.textContent="✓ 相互レビュー"+successful.length+"件と、元回答との照合監査を完了し、最終結論を保存しました。"+(failed.length?" 未完了レビュー："+failed.map(x=>x.name).join("・"):"");
  }catch(error){
   status.textContent="途中で停止しました："+String(error.message||error)+"。既に保存した回答・レビューは保持しています。再試行できます。";
  }finally{
