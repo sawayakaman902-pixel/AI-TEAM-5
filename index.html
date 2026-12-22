@@ -221,7 +221,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論",apiProvider:"none"},{id:"gemini",name:"Gemini",role:"調査・分析",apiProvider:"gemini"},{id:"claude",name:"Claude",role:"論理・矛盾検証",apiProvider:"none"},{id:"perplexity",name:"Perplexity",role:"情報源・調査",apiProvider:"none"},{id:"muse",name:"Muse",role:"独自視点・発想",apiProvider:"groq"}];
+const starter=[{id:"chatgpt",name:"ChatGPT",role:"統括・最終結論",apiProvider:"none"},{id:"gemini",name:"Gemini",role:"調査・分析",apiProvider:"gemini"},{id:"claude",name:"Claude",role:"論理・矛盾検証",apiProvider:"none"},{id:"perplexity",name:"Perplexity",role:"情報源・調査",apiProvider:"none"},{id:"groq",name:"Groq",role:"高速処理・分析",apiProvider:"groq"},{id:"muse",name:"Muse",role:"独創的な発想・新しい視点",apiProvider:"none"}];
 let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:"",decisions:[]};
 let activeId="chatgpt";
 const STORAGE_KEY="ai-team-5-v3";
@@ -272,7 +272,7 @@ function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"�
 const EVALUATION_KEY="ai-team-5-member-evaluations-v1";
 let memberEvaluations=[];
 function loadEvaluations(){
- try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?raw.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5):[];}
+ try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?raw.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5):[];memberEvaluations.forEach(x=>{if(x.memberId==="muse"){x.memberId="groq";x.memberName="Groq";}});}
  catch(error){memberEvaluations=[];}
 }
 function saveEvaluations(){
@@ -307,7 +307,7 @@ $("saveEvaluation").onclick=()=>{
 const DELETED_MEMBERS_KEY="ai-team-5-deleted-members-v1";
 let deletedMembers=[];
 function loadDeletedMembers(){
- try{const raw=JSON.parse(localStorage.getItem(DELETED_MEMBERS_KEY)||"[]");deletedMembers=Array.isArray(raw)?raw.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").slice(0,100):[];}
+ try{const raw=JSON.parse(localStorage.getItem(DELETED_MEMBERS_KEY)||"[]");deletedMembers=Array.isArray(raw)?raw.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").slice(0,100):[];deletedMembers.forEach(m=>{if(m.id==="muse"){m.id="groq";m.name="Groq";m.apiProvider="groq";}});}
  catch(error){deletedMembers=[];}
  renderDeletedMembers();
 }
@@ -686,7 +686,7 @@ $("question").addEventListener("input",()=>{save();updateProgress();});$("review
 const HISTORY_KEY="ai-team-5-project-history-v1";
 let historyItems=[];
 function loadHistory(){
- try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=Array.isArray(raw)?raw.filter(x=>x&&typeof x.id==="string"&&typeof x.title==="string"&&x.data&&Array.isArray(x.data.members)):[];}
+ try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=Array.isArray(raw)?raw.filter(x=>x&&typeof x.id==="string"&&typeof x.title==="string"&&x.data&&Array.isArray(x.data.members)):[];historyItems.forEach(item=>{const oldMember=item.data.members.find(m=>m.id==="muse");if(oldMember){oldMember.id="groq";oldMember.name="Groq";oldMember.apiProvider="groq";if(item.data.activeMemberId==="muse")item.data.activeMemberId="groq";}if(!item.data.members.some(m=>m.id==="muse"))item.data.members.push({...starter.find(m=>m.id==="muse"),answer:""});if(Array.isArray(item.data.memoryItems))item.data.memoryItems.forEach(m=>{if(Array.isArray(m.memberIds))m.memberIds=m.memberIds.map(id=>id==="muse"?"groq":id);});if(Array.isArray(item.data.decisions))item.data.decisions.forEach(d=>{if(d.memberId==="muse"){d.memberId="groq";d.memberName="Groq";}});});}
  catch(error){historyItems=[];}
  renderHistory();
 }
@@ -743,7 +743,7 @@ function loadHistoryItem(id){
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  if(!confirm("現在の作業内容を保存してから、この履歴を開きます。よろしいですか？"))return;
  storeActive();save();
- state={...item.data,members:item.data.members.map(m=>({...m})),decisions:Array.isArray(item.data.decisions)?item.data.decisions:[]};
+ state={...item.data,members:item.data.members.map(m=>({...m})),decisions:Array.isArray(item.data.decisions)?item.data.decisions:[]};if(!state.members.some(m=>m.id==="groq")){const legacy=state.members.find(m=>m.id==="muse");if(legacy){legacy.id="groq";legacy.name="Groq";legacy.apiProvider="groq";}}if(!state.members.some(m=>m.id==="muse"))state.members.push({...starter.find(m=>m.id==="muse"),answer:""});
  activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));
  render();renderDecisions();renderEvaluations();save();window.scrollTo({top:0,behavior:"smooth"});
@@ -992,7 +992,18 @@ function init(){
    const status=$("saveStatus");if(status)status.textContent="⚠ 保存データに問題があったため、自動バックアップから読み込みました";
   }catch(recoveryError){const status=$("saveStatus");if(status)status.textContent="⚠ 保存データを読み込めません。上書きやリセットをせず、バックアップを確認してください";}
  }
- state.members.forEach(m=>{if(!m.apiProvider)m.apiProvider=({gemini:"gemini",muse:"groq"}[m.id]||"none");});
+ const legacyGroq=state.members.find(m=>m.id==="muse");
+  if(legacyGroq){
+   legacyGroq.id="groq";legacyGroq.name="Groq";legacyGroq.role=legacyGroq.role||"高速処理・分析";legacyGroq.apiProvider="groq";needsMigration=true;
+   if(state.activeMemberId==="muse")state.activeMemberId="groq";
+   if(Array.isArray(state.memoryItems))state.memoryItems.forEach(item=>{if(Array.isArray(item.memberIds))item.memberIds=item.memberIds.map(id=>id==="muse"?"groq":id);});
+   if(Array.isArray(state.decisions))state.decisions.forEach(item=>{if(item.memberId==="muse"){item.memberId="groq";item.memberName="Groq";}});
+   if(Array.isArray(state.roomMessages))state.roomMessages.forEach(item=>{if(item.recipient==="muse")item.recipient="groq";});
+  }
+  state.members.forEach(m=>{if(!m.apiProvider)m.apiProvider=({gemini:"gemini",groq:"groq"}[m.id]||"none");});
+  if(!state.members.some(m=>m.id==="groq"))state.members.push({...starter.find(m=>m.id==="groq"),answer:""});
+  if(!state.members.some(m=>m.id==="muse"))state.members.push({...starter.find(m=>m.id==="muse"),answer:""});
+  needsMigration=true;
   if(state.activeMemberId&&state.members.some(m=>m.id===state.activeMemberId))activeId=state.activeMemberId;
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));render();renderDecisions();
  if(needsMigration)save();
