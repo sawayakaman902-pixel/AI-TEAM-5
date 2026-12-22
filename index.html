@@ -465,7 +465,9 @@ function validateFinalAgainstSource(finalText, answeredMembers){
   if(!output.toLocaleLowerCase().includes(String(member.name).toLocaleLowerCase())) issues.push(member.name+"：最終結論に個別評価が見当たりません");
   const source=String(member.answer||"");
   const hasIntro=/(私は|自分は).{0,60}(AI TEAM|メンバー|担当|です)|自己紹介|得意なことは|得意分野/.test(source);
-  if(hasIntro&&negativeIntro.test(output)) issues.push(member.name+"：元回答に自己紹介・得意分野の記述があるのに、結論が未記載と評価している可能性");
+  const memberIndex=output.indexOf(String(member.name));
+  const memberContext=memberIndex>=0?output.slice(Math.max(0,memberIndex-120),Math.min(output.length,memberIndex+420)):output;
+  if(hasIntro&&negativeIntro.test(memberContext)) issues.push(member.name+"：元回答に自己紹介・得意分野の記述があるのに、結論が未記載と評価している可能性");
  }
  if(/すべて.{0,30}(自己紹介|得意分野).{0,20}(提示|記載|回答)/.test(output)&&answeredMembers.some(m=>!/(私は|自分は).{0,60}(AI TEAM|メンバー|担当|です)|自己紹介|得意なことは|得意分野/.test(String(m.answer||"")))) issues.push("全員が自己紹介したという一括評価と、個別回答の内容が一致しない可能性");
  const moneyClaims=output.match(/\d[\d,]*(?:\.\d+)?\s*(?:円|ドル|USD|JPY|ユーロ|トークンあたり|tokens?\s*あたり)/gi)||[];
