@@ -381,36 +381,82 @@ $("launchAllAI").onclick=()=>{
 
 const API_MODELS={gemini:"gemini-3.8-flash",geminiFallback:"gemini-3.5-flash-lite",groq:"openai/gpt-oss-20b"};
 $("clearApiKeys").onclick=()=>{$("geminiApiKey").value="";$("groqApiKey").value="";$("automaticRunStatus").textContent="APIキー欄を消去しました。";};
-async function apiFetch(url,options,timeoutMs=45000){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{return await fetch(url,{...options,signal:controller.signal});}catch(error){if(error.name==="AbortError")throw new Error("APIの応答が"+Math.round(timeoutMs/1000)+"秒以内にありませんでした。通信混雑またはAPI側の遅延の可能性があります。");throw error;}finally{clearTimeout(timer);}}
-async function requestGeminiModel(key,model,prompt,timeoutMs=45000){
- const response=await apiFetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})},timeoutMs);
- const data=await response.json();
- if(!response.ok){const error=new Error(data.error?.message||("HTTP "+response.status));error.status=response.status;throw error;}
- const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("回答が空でした");return answer;
+async function apiFetch(url,options,timeoutMs=60000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{return await fetch(url,{...options,signal:controller.signal});}
+ catch(error){
+  if(error.name==="AbortError")throw new Error("APIが"+Math.round(timeoutMs/1000)+"秒以内に応答しませんでした。時間をおいて再試行してください。");
+  const networkError=new Error("通信に失敗しました。インターネット接続またはAPI側の状態を確認してください。詳細："+(error.message||"NetworkError"));
+  networkError.retryable=true;throw networkError;
+ }finally{clearTimeout(timer);}
 }
-async function callGeminiWithRecovery(key,prompt,timeoutMs=45000){
+async function readApiJson(response,provider){
+ const raw=await response.text();let data={};
+ try{data=raw?JSON.parse(raw):{};}catch(_){data={};}
+ if(!response.ok){
+  const message=data.error?.message||data.message||("HTTP "+response.status);
+  const error=new Error(provider+" APIエラー（HTTP "+response.status+"）："+message);
+  error.status=response.status;
+  const retryAfter=response.headers?.get("Retry-After");
+  if(retryAfter){const seconds=Number(retryAfter);if(Number.isFinite(seconds))error.retryAfterMs=Math.min(30000,Math.max(0,seconds*1000));}
+  throw error;
+ }
+ if(!raw||!Object.keys(data).length)throw new Error(provider+" APIから空または不正な応答が返されました");
+ return data;
+}
+function isRetryableApiError(error){
+ return !!error.retryable||[408,425,429,500,502,503,504].includes(error.status);
+}
+async function withApiRetry(operation,provider,maxAttempts=3){
  let lastError;
- for(let attempt=0;attempt<3;attempt++){
-  try{return await requestGeminiModel(key,API_MODELS.gemini,prompt,timeoutMs);}
-  catch(error){lastError=error;if(error.status!==503&&!/high demand|overload|temporarily unavailable/i.test(error.message))throw error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));}
+ for(let attempt=1;attempt<=maxAttempts;attempt++){
+  try{return await operation();}
+  catch(error){
+   lastError=error;
+   if(!isRetryableApiError(error)||attempt===maxAttempts)throw error;
+   const delay=error.retryAfterMs??Math.min(8000,1000*Math.pow(2,attempt-1));
+   $("automaticRunStatus").textContent=provider+"が一時的に混雑しています。"+Math.ceil(delay/1000)+"秒待って再試行します（"+attempt+"/"+(maxAttempts-1)+"）。";
+   await new Promise(resolve=>setTimeout(resolve,delay));
+  }
  }
- try{
-  const answer=await requestGeminiModel(key,API_MODELS.geminiFallback,prompt,timeoutMs);
-  return "【混雑時の代替モデル："+API_MODELS.geminiFallback+"で回答】\\n"+answer;
- }catch(fallbackError){
-  throw new Error("Geminiの主モデルと代替モデルの両方が利用できませんでした。主モデル："+lastError.message+" / 代替モデル："+fallbackError.message);
+ throw lastError;
+}
+async function requestGeminiModel(key,model,prompt,timeoutMs=60000){
+ const response=await apiFetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:4096}})},timeoutMs);
+ const data=await readApiJson(response,"Gemini");
+ const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
+ if(!answer)throw new Error("Geminiの回答が空でした（安全設定による停止の可能性もあります）");
+ return answer;
+}
+async function callGeminiWithRecovery(key,prompt,timeoutMs=60000){
+ try{return await withApiRetry(()=>requestGeminiModel(key,API_MODELS.gemini,prompt,timeoutMs),"Gemini");}
+ catch(primaryError){
+  const unavailable=primaryError.status===404||/model.*not found|not supported for generatecontent/i.test(primaryError.message);
+  const overloaded=isRetryableApiError(primaryError)||/high demand|overload|temporarily unavailable/i.test(primaryError.message);
+  if(!unavailable&&!overloaded)throw primaryError;
+  try{
+   const answer=await withApiRetry(()=>requestGeminiModel(key,API_MODELS.geminiFallback,prompt,timeoutMs),"Gemini代替モデル");
+   return "【代替モデル："+API_MODELS.geminiFallback+"で回答】\n"+answer;
+  }catch(fallbackError){
+   throw new Error("Geminiの主モデル・代替モデルともに失敗しました。主モデル："+primaryError.message+" / 代替モデル："+fallbackError.message);
+  }
  }
 }
-async function callTeamApi(member,prompt,timeoutMs=45000){
+async function callTeamApi(member,prompt,timeoutMs=60000){
  if(member.apiProvider==="gemini"){
   const key=$("geminiApiKey").value.trim();if(!key)throw new Error("Gemini APIキーが未入力です");
   return await callGeminiWithRecovery(key,prompt,timeoutMs);
  }
  if(member.apiProvider==="groq"){
   const key=$("groqApiKey").value.trim();if(!key)throw new Error("Groq APIキーが未入力です");
-  const response=await apiFetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})},timeoutMs);
-  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||("HTTP "+response.status));
-  const answer=data.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("回答が空でした");return answer;
+  return await withApiRetry(async()=>{
+   const response=await apiFetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model:API_MODELS.groq,messages:[{role:"system",content:"あなたはAI TEAM 5の独立した専門メンバーです。事実と推測を区別し、根拠のない出典を作らず、日本語で回答してください。担当："+member.role},{role:"user",content:prompt}],temperature:0.4,max_completion_tokens:4096})},timeoutMs);
+   const data=await readApiJson(response,"Groq");
+   const answer=data.choices?.[0]?.message?.content?.trim();
+   if(!answer)throw new Error("Groqの回答が空でした");
+   return answer;
+  },"Groq");
  }
  throw new Error("API未接続のメンバーです");
 }
@@ -422,23 +468,41 @@ $("runAutomaticAI").onclick=async()=>{
  const targets=state.members.filter(m=>m.apiProvider==="gemini"||m.apiProvider==="groq");
  if(!targets.length)return alert("自動接続できるメンバーがいません。");
  const available=targets.filter(m=>m.apiProvider==="gemini"?$("geminiApiKey").value.trim():$("groqApiKey").value.trim());
+ const missing=targets.filter(m=>!available.includes(m));
  if(!available.length)return alert("GeminiまたはGroqのAPIキーを入力してください。キーは保存されません。");
  if(!confirm(available.length+"人のAIへ質問を送信します。API利用枠を消費する場合があります。相談内容を外部サービスへ送信してよいですか？"))return;
  apiRunBusy=true;const button=$("runAutomaticAI");button.disabled=true;
- $("automaticRunStatus").textContent="送信中… "+available.length+"人の回答を待っています。";
- const results=await Promise.all(available.map(async member=>{
-  const prompt="あなたはAI TEAM 5のメンバー「"+member.name+"」です。担当分野："+member.role+"。他のAIの回答に影響されず独立して考えてください。\n\n相談テーマ：\n"+question+"\n\n日本語で、1.結論 2.理由・根拠 3.実行手順 4.費用・制約・リスク 5.不確かな点 6.根拠・出典（確認できない場合は未確認と明記）の順で回答してください。事実と推測を区別し、出典を捏造しないでください。";
-  try{return {member:member,answer:await callTeamApi(member,prompt)};}catch(error){return {member:member,error:String(error.message||error)};}
- }));
- let ok=0;const failures=[];
- results.forEach(result=>{if(result.answer){result.member.answer=result.answer;result.member.sources="API："+result.member.apiProvider+" / "+API_MODELS[result.member.apiProvider];ok++;}else failures.push(result.member.name+"："+result.error);});
- save();render();$("showCompare").click();updateProgress();
- $("automaticRunStatus").textContent="回答回収完了："+ok+"人。"+(failures.length?" エラー："+failures.join(" / "):"")+(ok>0?" 最終結論を作成しています…":"");
- if(ok>0){
-  $("makeFinal").click();
-  await runFinalSynthesis(false);
+ let completed=0,ok=0;const failures=[];
+ $("automaticRunStatus").textContent="送信中… "+available.length+"人の回答を待っています。回答は届いた順に保存します。";
+ try{
+  const results=await Promise.all(available.map(async member=>{
+   const prompt="あなたはAI TEAM 5のメンバー「"+member.name+"」です。担当分野："+member.role+"。他のAIの回答に影響されず独立して考えてください。\n\n相談テーマ：\n"+question+"\n\n日本語で、1.結論 2.理由・根拠 3.実行手順 4.費用・制約・リスク 5.不確かな点 6.根拠・出典（確認できない場合は未確認と明記）の順で回答してください。事実と推測を区別し、出典を捏造しないでください。";
+   try{
+    const answer=await callTeamApi(member,prompt);
+    member.answer=answer;member.sources="API："+member.apiProvider+" / "+API_MODELS[member.apiProvider];
+    ok++;completed++;save();render();updateProgress();
+    $("automaticRunStatus").textContent="回答を保存しました："+member.name+"（"+completed+"/"+available.length+"人完了）。";
+    return {member:member,answer:answer};
+   }catch(error){
+    const message=String(error.message||error);failures.push(member.name+"："+message);completed++;
+    $("automaticRunStatus").textContent=member.name+"は失敗。ほかのAIの回答を待っています（"+completed+"/"+available.length+"人完了）。";
+    return {member:member,error:message};
+   }
+  }));
+  save();render();$("showCompare").click();updateProgress();
+  const skipped=missing.map(m=>m.name+"：APIキー未入力");
+  const allFailures=failures.concat(skipped);
+  $("automaticRunStatus").textContent="回答回収完了："+ok+"人。"+(allFailures.length?" 未完了："+allFailures.join(" / "):" すべて成功。")+(ok>0?" 最終結論を作成しています…":"");
+  if(ok>0){
+   $("makeFinal").click();
+   try{await runFinalSynthesis(false);}
+   catch(error){$("automaticRunStatus").textContent+=" 最終結論の作成に失敗しました："+String(error.message||error);}
+  }
+ }catch(error){
+  $("automaticRunStatus").textContent="処理中に予期しないエラーが発生しました："+String(error.message||error);
+ }finally{
+  apiRunBusy=false;button.disabled=false;
  }
- apiRunBusy=false;button.disabled=false;
 };
 
 $("saveWork").onclick=()=>{save();alert("この端末に保存しました");};
