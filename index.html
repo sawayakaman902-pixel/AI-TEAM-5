@@ -1020,7 +1020,7 @@ function editHistoryTags(id){
  catch(error){alert("タグを保存できませんでした。");}
 }
 function deleteHistoryItem(id){
- if(autosaveBlocked||historyQuarantineFailed)return;
+ if(autosaveBlocked||historyStorageUnreadable||historyQuarantineFailed)return;
  if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
  historyItems=historyItems.filter(x=>x.id!==id);
  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
