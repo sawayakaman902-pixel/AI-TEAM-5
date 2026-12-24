@@ -226,17 +226,78 @@ let state={schemaVersion:1,accountMode:"personal",connectionMode:"both",question
 let activeId="chatgpt";
 const STORAGE_KEY="ai-team-5-v3";
 const AUTO_BACKUP_KEY="ai-team-5-auto-backup-v1";
-const CURRENT_SCHEMA_VERSION=3;
+const CURRENT_SCHEMA_VERSION=4;
 // Keep autosave disabled until persisted drafts have been restored into the DOM.
 let draftsReady=false;
+let autosaveBlocked=false;
+let startupLoadMessage="";
 function isDraftField(el){
  if(!el||!el.id||["geminiApiKey","groqApiKey","fileInput"].includes(el.id))return false;
  const type=(el.type||"").toLowerCase();
  return !["password","file","button","submit","reset","hidden"].includes(type);
 }
+function sanitizeMemberRecord(m){
+ if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("invalid member");
+ const providerUrl=typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"";
+ const provider=["none","gemini","groq"].includes(m.apiProvider)?m.apiProvider:({gemini:"gemini",groq:"groq"}[m.id]||"none");
+ return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer.slice(0,100000):"",prompt:typeof m.prompt==="string"?m.prompt.slice(0,100000):"",sources:typeof m.sources==="string"?m.sources.slice(0,100000):"",apiProvider:provider};
+}
+function sanitizeRoomMessage(m){
+ if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.text!=="string")throw Error("invalid room message");
+ return{id:typeof m.id==="string"?m.id.slice(0,120):"msg-imported",sender:typeof m.sender==="string"?m.sender.slice(0,100):"メンバー",kind:typeof m.kind==="string"?m.kind.slice(0,100):"メッセージ",text:m.text.slice(0,20000),createdAt:typeof m.createdAt==="string"?m.createdAt:"",recipient:typeof m.recipient==="string"?m.recipient.slice(0,100):"all"};
+}
+function sanitizeMemoryItem(m){
+ if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.content!=="string")throw Error("invalid memory item");
+ return{id:typeof m.id==="string"?m.id.slice(0,120):"memory-imported",category:["decision","adopted","task","pending","context"].includes(m.category)?m.category:"context",content:m.content.slice(0,10000),memberIds:Array.isArray(m.memberIds)?m.memberIds.filter(x=>typeof x==="string").slice(0,100):[],sourceMessageIds:Array.isArray(m.sourceMessageIds)?m.sourceMessageIds.filter(x=>typeof x==="string").slice(0,100):[],approvalStatus:m.approvalStatus==="approved"?"approved":"pending",approvedAt:typeof m.approvedAt==="string"?m.approvedAt:"",createdAt:typeof m.createdAt==="string"?m.createdAt:"",updatedAt:typeof m.updatedAt==="string"?m.updatedAt:""};
+}
+function sanitizeDecision(d){
+ if(!d||typeof d!=="object"||Array.isArray(d)||typeof d.opinion!=="string")throw Error("invalid decision");
+ return{memberId:typeof d.memberId==="string"?d.memberId.slice(0,100):"",memberName:typeof d.memberName==="string"?d.memberName.slice(0,100):"AI",opinion:d.opinion.slice(0,5000),reason:typeof d.reason==="string"?d.reason.slice(0,3000):"",createdAt:typeof d.createdAt==="string"?d.createdAt:""};
+}
+const DRAFT_EXCLUDED_IDS=new Set(["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer","answer","memberSources","memberPrompt","accountMode","connectionMode","memoryEnabled","geminiApiKey","groqApiKey","fileInput"]);
+function sanitizeProjectSnapshot(value){
+ if(!value||typeof value!=="object"||Array.isArray(value)||!Array.isArray(value.members)||value.members.length<1||value.members.length>100)throw Error("invalid project");
+ if(value.schemaVersion!==undefined&&Number(value.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("future project schema");
+ const result={};
+ const stringFields=["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer"];
+ for(const key of stringFields){if(value[key]!==undefined&&typeof value[key]!=="string")throw Error("invalid "+key);if(typeof value[key]==="string")result[key]=value[key].slice(0,100000);}
+ const seen=new Set();
+ result.members=value.members.map(m=>{const clean=sanitizeMemberRecord(m);if(seen.has(clean.id))throw Error("duplicate member");seen.add(clean.id);return clean;});
+ result.schemaVersion=CURRENT_SCHEMA_VERSION;
+ result.accountMode="personal";
+ result.connectionMode=value.connectionMode==="manual"?"manual":value.connectionMode==="api"?"api":"both";
+ result.activeMemberId=typeof value.activeMemberId==="string"&&seen.has(value.activeMemberId)?value.activeMemberId:result.members[0].id;
+ if(value.decisions!==undefined){if(!Array.isArray(value.decisions))throw Error("invalid decisions");result.decisions=value.decisions.slice(0,200).map(sanitizeDecision);}
+ if(value.roomMessages!==undefined){if(!Array.isArray(value.roomMessages))throw Error("invalid room messages");result.roomMessages=value.roomMessages.slice(-500).map(sanitizeRoomMessage);}
+ if(value.memoryItems!==undefined){if(!Array.isArray(value.memoryItems))throw Error("invalid memory items");result.memoryItems=value.memoryItems.slice(-500).map(sanitizeMemoryItem);}
+ if(value.memoryEnabled!==undefined){if(typeof value.memoryEnabled!=="boolean")throw Error("invalid memory setting");result.memoryEnabled=value.memoryEnabled;}
+ if(value.tags!==undefined){if(!Array.isArray(value.tags))throw Error("invalid tags");result.tags=[...new Set(value.tags.filter(x=>typeof x==="string").map(x=>x.slice(0,30)))].slice(0,10);}
+ if(value.historyId!==undefined){if(typeof value.historyId!=="string")throw Error("invalid history id");result.historyId=value.historyId.slice(0,160);}
+ if(value.formDrafts!==undefined)result.formDrafts=sanitizeDraftFields(value.formDrafts);
+ return result;
+}
+function sanitizeHistoryRecords(value){
+ if(!Array.isArray(value))throw Error("invalid history");
+ return value.slice(0,30).map(item=>{
+  if(!item||typeof item!=="object"||Array.isArray(item)||typeof item.id!=="string"||typeof item.title!=="string")throw Error("invalid history item");
+  const data=sanitizeProjectSnapshot(item.data);
+  const tags=Array.isArray(item.tags)?item.tags.filter(x=>typeof x==="string").map(x=>x.slice(0,30)).slice(0,10):(Array.isArray(data.tags)?data.tags:[]);
+  return{id:item.id.slice(0,160),title:item.title.slice(0,100),updatedAt:typeof item.updatedAt==="string"?item.updatedAt:"",tags,data};
+ });
+}
+function sanitizeEvaluationRecords(value){
+ if(!Array.isArray(value))throw Error("invalid evaluations");
+ return value.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5).slice(-500).map(x=>({memberId:x.memberId.slice(0,100),memberName:typeof x.memberName==="string"?x.memberName.slice(0,100):"AI",score:Number(x.score),note:typeof x.note==="string"?x.note.slice(0,2000):"",date:typeof x.date==="string"?x.date:"",question:typeof x.question==="string"?x.question.slice(0,300):""}));
+}
+function sanitizeDeletedMemberRecords(value){
+ if(!Array.isArray(value))throw Error("invalid deleted members");
+ return value.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string").slice(-100).map(sanitizeMemberRecord);
+}
 function writeAutoBackup(raw,reason){
  if(!raw)return;
- const backup={schemaVersion:CURRENT_SCHEMA_VERSION,createdAt:new Date().toISOString(),reason,data:raw};
+ const parsed=JSON.parse(raw);
+ const safe=JSON.stringify(sanitizeProjectSnapshot(parsed));
+ const backup={schemaVersion:CURRENT_SCHEMA_VERSION,createdAt:new Date().toISOString(),reason,data:safe};
  localStorage.setItem(AUTO_BACKUP_KEY,JSON.stringify(backup));
 }
 function captureDraftFields(){
@@ -253,10 +314,12 @@ function sanitizeDraftFields(value){
  const safe={};
  if(!value||typeof value!=="object"||Array.isArray(value))return safe;
  Object.entries(value).forEach(([id,draft])=>{
+  if(DRAFT_EXCLUDED_IDS.has(id))return;
   const el=$(id);if(!isDraftField(el))return;
-  if(el.multiple&&Array.isArray(draft))safe[id]=draft.filter(item=>typeof item==="string");
+  if(el.multiple&&Array.isArray(draft))safe[id]=draft.filter(item=>typeof item==="string").slice(0,100);
   else if((el.type||"").toLowerCase()==="checkbox")safe[id]=draft===true;
-  else if(typeof draft==="string"||typeof draft==="number")safe[id]=String(draft);
+  else if(el.tagName==="SELECT"&&typeof draft==="string")safe[id]=draft.slice(0,500);
+  else if(typeof draft==="string"||typeof draft==="number")safe[id]=String(draft).slice(0,100000);
  });
  return safe;
 }
@@ -264,14 +327,21 @@ function restoreDraftFields(){
  const drafts=sanitizeDraftFields(state.formDrafts);
  state.formDrafts=drafts;
  Object.entries(drafts).forEach(([id,value])=>{
-  const el=$(id);
-  if(el.multiple&&Array.isArray(value)){[...el.options].forEach(o=>o.selected=value.includes(o.value));}
-  else if((el.type||"").toLowerCase()==="checkbox")el.checked=value===true;
-  else el.value=String(value);
+  const el=$(id);if(!el)return;
+  if(el.multiple&&Array.isArray(value)){
+   const allowed=new Set([...el.options].map(o=>o.value));
+   [...el.options].forEach(o=>o.selected=value.includes(o.value)&&allowed.has(o.value));
+   state.formDrafts[id]=value.filter(v=>allowed.has(v));
+  }else if((el.type||"").toLowerCase()==="checkbox")el.checked=value===true;
+  else if(el.tagName==="SELECT"){
+   const exists=[...el.options].some(o=>o.value===String(value));
+   el.value=exists?String(value):(el.options[0]?.value||"");
+   state.formDrafts[id]=el.value;
+  }else el.value=String(value);
  });
 }
 function save(){
- if(!draftsReady)return false;
+ if(!draftsReady||autosaveBlocked)return false;
  captureDraftFields();
  state.question=$("question").value;state.sharedPrompt=$("sharedPrompt").value;state.reviewPrompt=$("reviewPrompt").value;state.finalPrompt=$("finalPrompt").value;state.reviewResult=$("reviewResult").value;state.finalAnswer=$("finalAnswer").value;state.accountMode=$("accountMode").value;state.connectionMode=$("connectionMode").value;state.activeMemberId=activeId;state.schemaVersion=CURRENT_SCHEMA_VERSION;
  const serialized=JSON.stringify(state),status=$("saveStatus");
@@ -676,7 +746,7 @@ async function runPeerReviewAndSynthesis(){
 }
 $("runPeerReviewSynthesis").onclick=runPeerReviewAndSynthesis;
 $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n根拠・出典：\n"+(m.sources||"（未記録）")+"\n\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const evaluations=memberEvaluations.map(v=>"【"+v.memberName+"｜"+v.score+"/5】 "+(v.note||"")+" ("+(v.date||"")+")").join("\n");const decisions=(state.decisions||[]).map((d,i)=>(i+1)+". "+d.memberName+"\n採用意見："+d.opinion+"\n理由："+d.reason).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n\n【AIメンバー評価履歴】\n"+(evaluations||"（記録なし）")+"\n\n【採用意見の記録】\n"+(decisions||"（記録なし）")+"\n\n\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};
-$("exportData").onclick=()=>{try{storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...captureProject(),memberEvaluations,consultationHistory:historyItems,deletedMembers,schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
+$("exportData").onclick=()=>{try{if(autosaveBlocked){alert("データ保護のため書き出しを停止しています。先に有効なバックアップを読み込んでください。");return;}storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...sanitizeProjectSnapshot(captureProject()),memberEvaluations:sanitizeEvaluationRecords(memberEvaluations),consultationHistory:sanitizeHistoryRecords(historyItems),deletedMembers:sanitizeDeletedMemberRecords(deletedMembers),schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
 let lastDataHealthReport="";
 function runDataHealthCheck(){
  const host=$("dataHealthResult");if(!host)return;
@@ -733,53 +803,69 @@ $("restoreAutoBackup").onclick=()=>{
   const backup=JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)||"null");
   if(!backup||typeof backup.data!=="string")return alert("自動バックアップはまだありません。");
   const candidate=JSON.parse(backup.data);
-  if(!candidate||!Array.isArray(candidate.members)||candidate.members.length<1||candidate.members.length>100)throw Error("invalid backup");
+  if(Number(candidate?.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("future");
+  const safe=sanitizeProjectSnapshot(candidate);
   const when=backup.createdAt?new Date(backup.createdAt).toLocaleString():"日時不明";
   if(!confirm(when+" の自動バックアップに戻します。現在の内容は上書きされます。よろしいですか？"))return;
-  const current=localStorage.getItem(STORAGE_KEY);
-  if(current)writeAutoBackup(current,"復元直前のデータ保護");
-  localStorage.setItem(STORAGE_KEY,backup.data);
-  alert("自動バックアップを復元しました。画面を再読み込みします。");
-  location.reload();
- }catch(error){alert("自動バックアップを読み込めませんでした。現在のデータは変更していません。");}
+  const before=localStorage.getItem(STORAGE_KEY);
+  const beforeBackup=localStorage.getItem(AUTO_BACKUP_KEY);
+  try{
+   if(before)writeAutoBackup(before,"復元直前のデータ保護");
+   localStorage.setItem(STORAGE_KEY,JSON.stringify(safe));
+  }catch(writeError){
+   if(before===null)localStorage.removeItem(STORAGE_KEY);else localStorage.setItem(STORAGE_KEY,before);
+   if(beforeBackup===null)localStorage.removeItem(AUTO_BACKUP_KEY);else localStorage.setItem(AUTO_BACKUP_KEY,beforeBackup);
+   throw writeError;
+  }
+  alert("自動バックアップを復元しました。画面を再読み込みします。");location.reload();
+ }catch(error){alert("自動バックアップを読み込めませんでした。形式・版を確認してください。現在のデータは変更していません。");}
 };
 $("importData").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,EVALUATION_KEY,HISTORY_KEY,DELETED_MEMBERS_KEY];
  const before=Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]));
+ const oldState=JSON.parse(JSON.stringify(state)),oldEvaluations=JSON.parse(JSON.stringify(memberEvaluations)),oldHistory=JSON.parse(JSON.stringify(historyItems)),oldDeleted=JSON.parse(JSON.stringify(deletedMembers)),oldActiveId=activeId,oldBlocked=autosaveBlocked,oldReady=draftsReady;
  try{
   if(file.size>5*1024*1024)throw Error("size");
   const x=JSON.parse(await file.text());
-  if(!x||typeof x!=="object"||Array.isArray(x)||!Array.isArray(x.members)||x.members.length<1||x.members.length>100)throw Error("format");
-  if(x.schemaVersion!==undefined&&(!Number.isFinite(Number(x.schemaVersion))||Number(x.schemaVersion)>CURRENT_SCHEMA_VERSION||Number(x.schemaVersion)<0))throw Error("version");
-  const seen=new Set();
-  const members=x.members.map(m=>{
-   if(!m||typeof m!=="object"||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("member");
-   const id=m.id.trim().slice(0,100);if(seen.has(id))throw Error("duplicate");seen.add(id);
-   return{...m,id,name:m.name.slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl:typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"",answer:typeof m.answer==="string"?m.answer.slice(0,100000):"",prompt:typeof m.prompt==="string"?m.prompt.slice(0,100000):"",sources:typeof m.sources==="string"?m.sources.slice(0,100000):"",apiProvider:typeof m.apiProvider==="string"?m.apiProvider:"none"};
-  });
-  const stringFields=["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer"];
-  for(const key of stringFields)if(x[key]!==undefined&&typeof x[key]!=="string")throw Error("field");
-  const cleanEvaluations=Array.isArray(x.memberEvaluations)?x.memberEvaluations.filter(v=>v&&typeof v.memberId==="string"&&Number.isInteger(Number(v.score))&&Number(v.score)>=1&&Number(v.score)<=5).slice(-500):memberEvaluations;
-  const cleanHistory=Array.isArray(x.consultationHistory)?x.consultationHistory.filter(v=>v&&typeof v.id==="string"&&typeof v.title==="string"&&v.data&&Array.isArray(v.data.members)&&v.data.members.length<=100).slice(0,30):historyItems;
-  const cleanDeleted=Array.isArray(x.deletedMembers)?x.deletedMembers.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").slice(-100):deletedMembers;
-  const nextState={...x,schemaVersion:CURRENT_SCHEMA_VERSION,decisions:Array.isArray(x.decisions)?x.decisions.filter(d=>d&&typeof d==="object"&&typeof d.opinion==="string").slice(0,200):[],accountMode:"personal",connectionMode:x.connectionMode==="manual"?"manual":x.connectionMode==="api"?"api":"both",question:typeof x.question==="string"?x.question:"",sharedPrompt:typeof x.sharedPrompt==="string"?x.sharedPrompt:"",reviewPrompt:typeof x.reviewPrompt==="string"?x.reviewPrompt:"",finalPrompt:typeof x.finalPrompt==="string"?x.finalPrompt:"",members,reviewResult:typeof x.reviewResult==="string"?x.reviewResult:"",finalAnswer:typeof x.finalAnswer==="string"?x.finalAnswer:"",activeMemberId:typeof x.activeMemberId==="string"?x.activeMemberId:"",roomMessages:Array.isArray(x.roomMessages)?x.roomMessages:(Array.isArray(state.roomMessages)?state.roomMessages:[]),memoryItems:Array.isArray(x.memoryItems)?x.memoryItems:(Array.isArray(state.memoryItems)?state.memoryItems:[]),memoryEnabled:typeof x.memoryEnabled==="boolean"?x.memoryEnabled:state.memoryEnabled===true,tags:Array.isArray(x.tags)?x.tags:(Array.isArray(state.tags)?state.tags:[]),historyId:typeof x.historyId==="string"?x.historyId:(typeof state.historyId==="string"?state.historyId:""),formDrafts:sanitizeDraftFields(x.formDrafts??state.formDrafts)};
-  nextState.activeMemberId=members.some(m=>m.id===nextState.activeMemberId)?nextState.activeMemberId:members[0].id;
+  if(!x||typeof x!=="object"||Array.isArray(x))throw Error("format");
+  if(x.schemaVersion!==undefined&&(!Number.isFinite(Number(x.schemaVersion))||Number(x.schemaVersion)<0))throw Error("version");
+  if(Number(x.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("future-version");
+  const imported=sanitizeProjectSnapshot(x);
+  const nextState={
+   ...state,...imported,
+   roomMessages:imported.roomMessages??(Array.isArray(state.roomMessages)?state.roomMessages:[]),
+   memoryItems:imported.memoryItems??(Array.isArray(state.memoryItems)?state.memoryItems:[]),
+   memoryEnabled:typeof imported.memoryEnabled==="boolean"?imported.memoryEnabled:state.memoryEnabled===true,
+   tags:Array.isArray(imported.tags)?imported.tags:(Array.isArray(state.tags)?state.tags:[]),
+   historyId:typeof imported.historyId==="string"?imported.historyId:(typeof state.historyId==="string"?state.historyId:""),
+   formDrafts:sanitizeDraftFields(imported.formDrafts??state.formDrafts)
+  };
+  nextState.activeMemberId=nextState.members.some(m=>m.id===nextState.activeMemberId)?nextState.activeMemberId:nextState.members[0].id;
+  const cleanEvaluations=x.memberEvaluations===undefined?oldEvaluations:sanitizeEvaluationRecords(x.memberEvaluations);
+  const cleanHistory=x.consultationHistory===undefined?oldHistory:sanitizeHistoryRecords(x.consultationHistory);
+  const cleanDeleted=x.deletedMembers===undefined?oldDeleted:sanitizeDeletedMemberRecords(x.deletedMembers);
   if(!confirm("バックアップの内容で現在の相談・AIメンバー・履歴を置き換えます。現在のデータは復元用に保護します。よろしいですか？"))return;
-  storeActive();save();
-  const current=localStorage.getItem(STORAGE_KEY);if(!current)throw Error("current");
-  writeAutoBackup(current,"バックアップ読み込み前の自動保護");
+  storeActive();
+  if(!autosaveBlocked)save();
+  const current=localStorage.getItem(STORAGE_KEY);
+  if(current)writeAutoBackup(current,"バックアップ読み込み前の自動保護");
   localStorage.setItem(STORAGE_KEY,JSON.stringify(nextState));
   localStorage.setItem(EVALUATION_KEY,JSON.stringify(cleanEvaluations));
   localStorage.setItem(HISTORY_KEY,JSON.stringify(cleanHistory));
   localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(cleanDeleted));
   state=nextState;activeId=nextState.activeMemberId;memberEvaluations=cleanEvaluations;historyItems=cleanHistory;deletedMembers=cleanDeleted;
-  $("question").value=state.question;$("sharedPrompt").value=state.sharedPrompt;$("reviewPrompt").value=state.reviewPrompt;$("finalPrompt").value=state.finalPrompt;$("reviewResult").value=state.reviewResult;$("finalAnswer").value=state.finalAnswer;$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;
-  renderAll();save();alert("バックアップを安全に読み込みました。");
+  autosaveBlocked=false;draftsReady=false;
+  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;
+  renderAll();draftsReady=true;save();alert("バックアップを安全に読み込みました。");
  }catch(err){
   for(const key of keys){try{if(before[key]===null)localStorage.removeItem(key);else localStorage.setItem(key,before[key]);}catch(rollbackError){console.warn("Import rollback failed",key,rollbackError);}}
-  alert("バックアップを読み込めませんでした。形式・保存容量を確認してください。現在のデータを可能な範囲で元に戻しました。");
+  state=oldState;memberEvaluations=oldEvaluations;historyItems=oldHistory;deletedMembers=oldDeleted;activeId=oldActiveId;autosaveBlocked=oldBlocked;draftsReady=false;
+  try{$("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";renderAll();}catch(renderError){console.warn("Import UI rollback failed",renderError);}
+  draftsReady=oldReady;
+  const status=$("saveStatus");if(status)status.textContent=oldBlocked?startupLoadMessage:"⚠ バックアップの読み込みに失敗しました。現在の内容は読み込み前の状態に戻しました。";
+  alert("バックアップを読み込めませんでした。形式・保存容量を確認してください。現在の画面・状態・履歴・評価・削除済みメンバーを読み込み前へ戻しました。");
  }finally{e.target.value="";}
 };
 $("resetData").onclick=()=>{if(!confirm("現在の相談内容と回答を消去しますか？共有メモリー・ルーム会話・タグは保持します。"))return;try{storeActive();save();writeAutoBackup(localStorage.getItem(STORAGE_KEY),"リセット前の自動バックアップ");}catch(error){alert("バックアップを作れなかったため、リセットを中止しました。");return;}const preserved={roomMessages:Array.isArray(state.roomMessages)?state.roomMessages:[],memoryItems:Array.isArray(state.memoryItems)?state.memoryItems:[],memoryEnabled:state.memoryEnabled===true,tags:Array.isArray(state.tags)?state.tags:[],historyId:typeof state.historyId==="string"?state.historyId:"",formDrafts:state.formDrafts||{}};state={schemaVersion:CURRENT_SCHEMA_VERSION,accountMode:"personal",connectionMode:"both",question:"",members:starter.map(x=>({...x,answer:""})),reviewResult:"",finalAnswer:"",decisions:[],...preserved};activeId="chatgpt";localStorage.removeItem("ai-team-5-v2");$("question").value="";$("reviewResult").value="";$("finalAnswer").value="";$("sharedPrompt").value="";$("reviewPrompt").value="";$("finalPrompt").value="";renderAll();save();};
@@ -792,8 +878,8 @@ document.addEventListener("change",event=>{if(!draftsReady)return;const el=event
 const HISTORY_KEY="ai-team-5-project-history-v1";
 let historyItems=[];
 function loadHistory(){
- try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=Array.isArray(raw)?raw.filter(x=>x&&typeof x.id==="string"&&typeof x.title==="string"&&x.data&&Array.isArray(x.data.members)):[];}
- catch(error){historyItems=[];}
+ try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=sanitizeHistoryRecords(raw);}
+ catch(error){historyItems=[];autosaveBlocked=true;startupLoadMessage="⚠ 履歴データを安全に読み込めません。履歴を上書きしないよう自動保存を停止しました。JSONバックアップから復元してください。";console.warn("History data was not loaded safely",error);}
  renderHistory();
 }
 function captureProject(){
@@ -806,9 +892,10 @@ function captureProject(){
  snapshot.reviewResult=$("reviewResult").value;
  snapshot.finalAnswer=$("finalAnswer").value;
  snapshot.activeMemberId=activeId;
- return snapshot;
+ return sanitizeProjectSnapshot(snapshot);
 }
 function saveCurrentToHistory(){
+ if(autosaveBlocked){alert("データ保護のため保存を停止しています。先に有効なバックアップを読み込んでください。");return false;}
  const data=captureProject();
  if(!data.question.trim()&&!data.members.some(m=>(m.answer||"").trim())&&!data.reviewResult.trim()&&!data.finalAnswer.trim()){
   alert("相談テーマや回答を入力してから保存してください。");return;
@@ -816,7 +903,7 @@ function saveCurrentToHistory(){
  const title=data.question.trim().slice(0,100)||"タイトル未設定の相談";
  const existing=historyItems.find(x=>x.id===data.historyId);
  const item={id:data.historyId||("hist-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,7)),title,updatedAt:new Date().toISOString(),tags:Array.isArray(data.tags)?data.tags:[],data};
- data.historyId=item.id;
+ data.historyId=item.id;data.tags=item.tags;
  historyItems=historyItems.filter(x=>x.id!==item.id);
  historyItems.unshift(item);
  historyItems=historyItems.slice(0,30);
@@ -849,9 +936,10 @@ function loadHistoryItem(id){
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  if(!confirm("現在の作業内容を保存してから、この履歴を開きます。よろしいですか？"))return;
  storeActive();save();
- const current=state,data=item.data||{};
- // Older history snapshots may not contain workspace-wide shared data or drafts.
- // Keep current values for missing fields instead of clearing the active workspace.
+ const current=state,rawData=item.data||{};
+ const data=sanitizeProjectSnapshot(rawData);
+ // A history's identity and tags belong to the history card, not to the currently open consultation.
+ // Older snapshots still inherit shared memory, room messages, and drafts from the current workspace.
  state={
   ...current,...data,
   members:Array.isArray(data.members)?data.members.map(m=>({...m})):current.members.map(m=>({...m})),
@@ -859,8 +947,8 @@ function loadHistoryItem(id){
   roomMessages:Array.isArray(data.roomMessages)?data.roomMessages:(Array.isArray(current.roomMessages)?current.roomMessages:[]),
   memoryItems:Array.isArray(data.memoryItems)?data.memoryItems:(Array.isArray(current.memoryItems)?current.memoryItems:[]),
   memoryEnabled:typeof data.memoryEnabled==="boolean"?data.memoryEnabled:current.memoryEnabled===true,
-  tags:Array.isArray(data.tags)?data.tags:(Array.isArray(current.tags)?current.tags:[]),
-  historyId:typeof data.historyId==="string"?data.historyId:(typeof current.historyId==="string"?current.historyId:""),
+  tags:Array.isArray(item.tags)?item.tags.slice():[],
+  historyId:item.id,
   formDrafts:data.formDrafts&&typeof data.formDrafts==="object"&&!Array.isArray(data.formDrafts)?data.formDrafts:(current.formDrafts||{})
  };
  activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;
@@ -872,6 +960,7 @@ function loadHistoryItem(id){
  save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
+ if(autosaveBlocked)return;
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  const answer=prompt("タグをカンマ区切りで入力してください（例：開発,調査,アイデア）",(item.tags||[]).join(","));
  if(answer===null)return;
@@ -880,6 +969,7 @@ function editHistoryTags(id){
  catch(error){alert("タグを保存できませんでした。");}
 }
 function deleteHistoryItem(id){
+ if(autosaveBlocked)return;
  if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
  historyItems=historyItems.filter(x=>x.id!==id);
  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
@@ -1093,47 +1183,62 @@ $("roomClearComposer").onclick=()=>{$("roomComposer").value="";save();$("roomSta
 
 function init(){
  let needsMigration=false;
+ let raw=null;
  try{
-  let raw=localStorage.getItem(STORAGE_KEY)||localStorage.getItem("ai-team-5-v2");
+  raw=localStorage.getItem(STORAGE_KEY)||localStorage.getItem("ai-team-5-v2");
   if(raw){
-   let old=JSON.parse(raw);
-   if(old&&Array.isArray(old.members)){
-    if(Number(old.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("この保存データは新しいアプリ版で作成されています。古い版で上書きしません");
-    if(!old.schemaVersion||Number(old.schemaVersion)<CURRENT_SCHEMA_VERSION){
-     try{writeAutoBackup(raw,"スキーマ版管理を始める前の移行バックアップ");}catch(backupError){console.warn("Migration backup could not be written",backupError);}
-     old={...old,schemaVersion:CURRENT_SCHEMA_VERSION};needsMigration=true;
-    }
-    state={...state,...old};
-   }else throw Error("保存データの形式が正しくありません");
+   const parsed=JSON.parse(raw);
+   if(Number(parsed?.schemaVersion)>CURRENT_SCHEMA_VERSION){
+    autosaveBlocked=true;
+    startupLoadMessage="⚠ この保存データは新しいアプリ版で作成されています。データ保護のため自動保存を停止しました。新しい版で開くか、対応するバックアップを読み込んでください。";
+    throw Error("future-schema");
+   }
+   const clean=sanitizeProjectSnapshot(parsed);
+   if(!parsed.schemaVersion||Number(parsed.schemaVersion)<CURRENT_SCHEMA_VERSION){
+    try{writeAutoBackup(raw,"スキーマ版管理を始める前の移行バックアップ");}catch(backupError){console.warn("Migration backup could not be written",backupError);}
+    needsMigration=true;
+   }
+   state={...state,...clean};
   }else{
    const legacyRaw=localStorage.getItem("aiteam5");
    if(legacyRaw){
-    try{writeAutoBackup(legacyRaw,"旧形式データの移行前バックアップ");}catch(backupError){console.warn("Legacy backup could not be written",backupError);}
     const legacy=JSON.parse(legacyRaw);
-    state.question=legacy.question||"";
-    state.members=starter.map((m,i)=>({...m,answer:legacy.answers?.[i]||""}));
-    state.finalAnswer=legacy.finalAnswer||"";
+    state.question=typeof legacy.question==="string"?legacy.question:"";
+    state.members=starter.map((m,i)=>({...m,answer:typeof legacy.answers?.[i]==="string"?legacy.answers[i]:""}));
+    state.finalAnswer=typeof legacy.finalAnswer==="string"?legacy.finalAnswer:"";
     state.schemaVersion=CURRENT_SCHEMA_VERSION;needsMigration=true;
    }
   }
  }catch(error){
-  console.warn("Saved data could not be loaded; trying automatic backup",error);
-  try{
-   const backup=JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)||"null");
-   const recovered=backup&&typeof backup.data==="string"?JSON.parse(backup.data):null;
-   if(recovered&&Array.isArray(recovered.members))state={...state,...recovered};
-   const status=$("saveStatus");if(status)status.textContent="⚠ 保存データに問題があったため、自動バックアップから読み込みました";
-  }catch(recoveryError){const status=$("saveStatus");if(status)status.textContent="⚠ 保存データを読み込めません。上書きやリセットをせず、バックアップを確認してください";}
+  console.warn("Saved data could not be loaded",error);
+  if(error.message!=="future-schema"){
+   try{
+    const backup=JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)||"null");
+    const recovered=backup&&typeof backup.data==="string"?JSON.parse(backup.data):null;
+    if(Number(recovered?.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("future backup");
+    if(recovered&&Array.isArray(recovered.members)){
+     state={...state,...sanitizeProjectSnapshot(recovered)};
+     startupLoadMessage="⚠ 保存データに問題があったため、有効な自動バックアップから読み込みました。";
+    }else throw Error("no valid backup");
+   }catch(recoveryError){
+    autosaveBlocked=true;
+    startupLoadMessage=localStorage.getItem(AUTO_BACKUP_KEY)?"⚠ 保存データと自動バックアップを安全に読み込めません。自動保存を停止しました。JSONバックアップを確認してください。":"⚠ 保存データを安全に読み込めません。自動バックアップはありません。自動保存を停止し、JSONバックアップを確認してください。";
+   }
+  }
  }
- // Member IDs are stable identities. Never reinterpret Muse as Groq.
+ if(!autosaveBlocked){
+  // Member IDs are stable identities. Never reinterpret Muse as Groq.
+  state.members=state.members.map(m=>sanitizeMemberRecord(m));
   state.members.forEach(m=>{if(!m.apiProvider)m.apiProvider=({gemini:"gemini",groq:"groq"}[m.id]||"none");});
   if(!state.members.some(m=>m.id==="groq")){state.members.push({...starter.find(m=>m.id==="groq"),answer:""});needsMigration=true;}
   if(!state.members.some(m=>m.id==="muse")){state.members.push({...starter.find(m=>m.id==="muse"),answer:""});needsMigration=true;}
   if(state.activeMemberId&&state.members.some(m=>m.id===state.activeMemberId))activeId=state.activeMemberId;
- $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));
-  renderAll();
-  draftsReady=true;
- if(needsMigration)save();
+ }
+ $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";
+ $("connectionMode").dispatchEvent(new Event("change"));
+ renderAll();
+ if(!autosaveBlocked){draftsReady=true;if(needsMigration)save();}
+ else{$("saveStatus").textContent=startupLoadMessage||"⚠ 自動保存を停止しました。";}
  checkStoragePersistence();
 }
 loadDeletedMembers();
