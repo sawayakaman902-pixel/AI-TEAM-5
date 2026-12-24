@@ -240,7 +240,7 @@ function sanitizeMemberRecord(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("invalid member");
  const providerUrl=typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"";
  const provider=["none","gemini","groq"].includes(m.apiProvider)?m.apiProvider:({gemini:"gemini",groq:"groq"}[m.id]||"none");
- return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer.slice(0,100000):"",prompt:typeof m.prompt==="string"?m.prompt.slice(0,100000):"",sources:typeof m.sources==="string"?m.sources.slice(0,100000):"",apiProvider:provider};
+ return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer:"",prompt:typeof m.prompt==="string"?m.prompt:"",sources:typeof m.sources==="string"?m.sources:"",apiProvider:provider,answerUpdatedAt:(typeof m.answerUpdatedAt==="string"||typeof m.answerUpdatedAt==="number")?m.answerUpdatedAt:""};
 }
 function sanitizeRoomMessage(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.text!=="string")throw Error("invalid room message");
@@ -267,31 +267,44 @@ function sanitizeProjectSnapshot(value){
  result.accountMode="personal";
  result.connectionMode=value.connectionMode==="manual"?"manual":value.connectionMode==="api"?"api":"both";
  result.activeMemberId=typeof value.activeMemberId==="string"&&seen.has(value.activeMemberId)?value.activeMemberId:result.members[0].id;
- if(value.decisions!==undefined){if(!Array.isArray(value.decisions))throw Error("invalid decisions");result.decisions=value.decisions.slice(0,200).map(sanitizeDecision);}
- if(value.roomMessages!==undefined){if(!Array.isArray(value.roomMessages))throw Error("invalid room messages");result.roomMessages=value.roomMessages.slice(-500).map(sanitizeRoomMessage);}
- if(value.memoryItems!==undefined){if(!Array.isArray(value.memoryItems))throw Error("invalid memory items");result.memoryItems=value.memoryItems.slice(-500).map(sanitizeMemoryItem);}
+ if(value.decisions!==undefined){if(!Array.isArray(value.decisions))throw Error("invalid decisions");result.decisions=value.decisions.map(sanitizeDecision);}
+ if(value.roomMessages!==undefined){if(!Array.isArray(value.roomMessages))throw Error("invalid room messages");result.roomMessages=value.roomMessages.map(sanitizeRoomMessage);}
+ if(value.memoryItems!==undefined){if(!Array.isArray(value.memoryItems))throw Error("invalid memory items");result.memoryItems=value.memoryItems.map(sanitizeMemoryItem);}
  if(value.memoryEnabled!==undefined){if(typeof value.memoryEnabled!=="boolean")throw Error("invalid memory setting");result.memoryEnabled=value.memoryEnabled;}
  if(value.tags!==undefined){if(!Array.isArray(value.tags))throw Error("invalid tags");result.tags=[...new Set(value.tags.filter(x=>typeof x==="string").map(x=>x.slice(0,30)))].slice(0,10);}
  if(value.historyId!==undefined){if(typeof value.historyId!=="string")throw Error("invalid history id");result.historyId=value.historyId.slice(0,160);}
  if(value.formDrafts!==undefined)result.formDrafts=sanitizeDraftFields(value.formDrafts);
  return result;
 }
-function sanitizeHistoryRecords(value){
+function sanitizeHistoryRecords(value,options={}){
  if(!Array.isArray(value))throw Error("invalid history");
- return value.slice(0,30).map(item=>{
-  if(!item||typeof item!=="object"||Array.isArray(item)||typeof item.id!=="string"||typeof item.title!=="string")throw Error("invalid history item");
-  const data=sanitizeProjectSnapshot(item.data);
-  const tags=Array.isArray(item.tags)?item.tags.filter(x=>typeof x==="string").map(x=>x.slice(0,30)).slice(0,10):(Array.isArray(data.tags)?data.tags:[]);
-  return{id:item.id.slice(0,160),title:item.title.slice(0,100),updatedAt:typeof item.updatedAt==="string"?item.updatedAt:"",tags,data};
+ const valid=[],invalid=[];
+ value.forEach((item,index)=>{
+  try{
+   if(!item||typeof item!=="object"||Array.isArray(item)||typeof item.id!=="string"||typeof item.title!=="string")throw Error("invalid history item");
+   const data=sanitizeProjectSnapshot(item.data);
+   const tags=Array.isArray(item.tags)?item.tags.filter(x=>typeof x==="string").map(x=>x.slice(0,30)):(Array.isArray(data.tags)?data.tags:[]);
+   valid.push({id:item.id.slice(0,160),title:item.title.slice(0,100),updatedAt:typeof item.updatedAt==="string"?item.updatedAt:"",tags,data});
+  }catch(error){invalid.push({index,reason:String(error&&error.message||error),item});}
  });
+ if(invalid.length&&options.quarantine===true){
+  const prior=localStorage.getItem(HISTORY_QUARANTINE_KEY);
+  const record={createdAt:new Date().toISOString(),invalidCount:invalid.length,invalid};
+  const archive=prior?(()=>{try{return JSON.parse(prior);}catch(_){return null;}})():null;
+  const records=Array.isArray(archive?.records)?archive.records:[];
+  records.unshift(record);
+  try{localStorage.setItem(HISTORY_QUARANTINE_KEY,JSON.stringify({records}));}
+  catch(error){historyQuarantineFailed=true;console.warn("Invalid history archive could not be saved; history edits are blocked to protect the original records",error);}
+ }
+ return valid;
 }
 function sanitizeEvaluationRecords(value){
  if(!Array.isArray(value))throw Error("invalid evaluations");
- return value.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5).slice(-500).map(x=>({memberId:x.memberId.slice(0,100),memberName:typeof x.memberName==="string"?x.memberName.slice(0,100):"AI",score:Number(x.score),note:typeof x.note==="string"?x.note.slice(0,2000):"",date:typeof x.date==="string"?x.date:"",question:typeof x.question==="string"?x.question.slice(0,300):""}));
+ return value.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5).map(x=>({memberId:x.memberId.slice(0,100),memberName:typeof x.memberName==="string"?x.memberName.slice(0,100):"AI",score:Number(x.score),note:typeof x.note==="string"?x.note.slice(0,2000):"",date:typeof x.date==="string"?x.date:"",question:typeof x.question==="string"?x.question.slice(0,300):""}));
 }
 function sanitizeDeletedMemberRecords(value){
  if(!Array.isArray(value))throw Error("invalid deleted members");
- return value.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string").slice(-100).map(sanitizeMemberRecord);
+ return value.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string").map(sanitizeMemberRecord);
 }
 function writeAutoBackup(raw,reason){
  if(!raw)return;
@@ -304,8 +317,7 @@ function captureDraftFields(){
  if(!draftsReady)return;
  const drafts={};
  document.querySelectorAll("input,textarea,select").forEach(el=>{
-  if(!isDraftField(el))return;
-  if(["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer","answer","memberSources"].includes(el.id))return;
+  if(!isDraftField(el)||DRAFT_EXCLUDED_IDS.has(el.id))return;
   drafts[el.id]=el.multiple?[...el.selectedOptions].map(o=>o.value):(el.type==="checkbox"?el.checked:el.value);
  });
  state.formDrafts=drafts;
@@ -382,11 +394,11 @@ function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"�
 const EVALUATION_KEY="ai-team-5-member-evaluations-v1";
 let memberEvaluations=[];
 function loadEvaluations(){
- try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?raw.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5):[];}
+ try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?sanitizeEvaluationRecords(raw):[];}
  catch(error){memberEvaluations=[];}
 }
 function saveEvaluations(){
- try{localStorage.setItem(EVALUATION_KEY,JSON.stringify(memberEvaluations.slice(0,500)));}
+ try{localStorage.setItem(EVALUATION_KEY,JSON.stringify(memberEvaluations));}
  catch(error){alert("評価を保存できませんでした。端末の空き容量を確認してください。");}
 }
 function renderEvaluations(){
@@ -411,18 +423,18 @@ $("saveEvaluation").onclick=()=>{
  const m=state.members.find(x=>x.id===$("evaluationMember").value);
  if(!m)return;
  memberEvaluations.push({memberId:m.id,memberName:m.name,score:Number($("evaluationScore").value),note:$("evaluationNote").value.trim().slice(0,2000),date:new Date().toLocaleString(),question:$("question").value.trim().slice(0,300)});
- memberEvaluations=memberEvaluations.slice(-500);
+ // Preserve the full evaluation history; do not silently discard older records.
  saveEvaluations();$("evaluationNote").value="";save();renderEvaluations();
 };
 const DELETED_MEMBERS_KEY="ai-team-5-deleted-members-v1";
 let deletedMembers=[];
 function loadDeletedMembers(){
- try{const raw=JSON.parse(localStorage.getItem(DELETED_MEMBERS_KEY)||"[]");deletedMembers=Array.isArray(raw)?raw.filter(m=>m&&typeof m.id==="string"&&typeof m.name==="string").slice(0,100):[];/* Preserve deleted-member identities; Muse is not Groq. */}
+ try{const raw=JSON.parse(localStorage.getItem(DELETED_MEMBERS_KEY)||"[]");deletedMembers=Array.isArray(raw)?sanitizeDeletedMemberRecords(raw):[];/* Preserve deleted-member identities; Muse is not Groq. */}
  catch(error){deletedMembers=[];}
  renderDeletedMembers();
 }
 function saveDeletedMembers(){
- try{localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(deletedMembers.slice(0,100)));}
+ try{localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(deletedMembers));}
  catch(error){alert("削除済みメンバーの保管に失敗しました。端末の空き容量を確認してください。");}
 }
 function renderDeletedMembers(){
@@ -823,9 +835,9 @@ $("restoreAutoBackup").onclick=()=>{
 $("importData").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
- const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,EVALUATION_KEY,HISTORY_KEY,DELETED_MEMBERS_KEY];
+ const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,EVALUATION_KEY,HISTORY_KEY,DELETED_MEMBERS_KEY,HISTORY_QUARANTINE_KEY];
  const before=Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]));
- const oldState=JSON.parse(JSON.stringify(state)),oldEvaluations=JSON.parse(JSON.stringify(memberEvaluations)),oldHistory=JSON.parse(JSON.stringify(historyItems)),oldDeleted=JSON.parse(JSON.stringify(deletedMembers)),oldActiveId=activeId,oldBlocked=autosaveBlocked,oldReady=draftsReady;
+ const oldState=JSON.parse(JSON.stringify(state)),oldEvaluations=JSON.parse(JSON.stringify(memberEvaluations)),oldHistory=JSON.parse(JSON.stringify(historyItems)),oldDeleted=JSON.parse(JSON.stringify(deletedMembers)),oldActiveId=activeId,oldBlocked=autosaveBlocked,oldReady=draftsReady,oldQuarantineFailed=historyQuarantineFailed;
  try{
   if(file.size>5*1024*1024)throw Error("size");
   const x=JSON.parse(await file.text());
@@ -844,24 +856,28 @@ $("fileInput").onchange=async e=>{
   };
   nextState.activeMemberId=nextState.members.some(m=>m.id===nextState.activeMemberId)?nextState.activeMemberId:nextState.members[0].id;
   const cleanEvaluations=x.memberEvaluations===undefined?oldEvaluations:sanitizeEvaluationRecords(x.memberEvaluations);
-  const cleanHistory=x.consultationHistory===undefined?oldHistory:sanitizeHistoryRecords(x.consultationHistory);
+  let cleanHistory=x.consultationHistory===undefined?oldHistory:null;
   const cleanDeleted=x.deletedMembers===undefined?oldDeleted:sanitizeDeletedMemberRecords(x.deletedMembers);
+  const hasEvaluations=Object.prototype.hasOwnProperty.call(x,"memberEvaluations");
+  const hasHistory=Object.prototype.hasOwnProperty.call(x,"consultationHistory");
+  const hasDeleted=Object.prototype.hasOwnProperty.call(x,"deletedMembers");
   if(!confirm("バックアップの内容で現在の相談・AIメンバー・履歴を置き換えます。現在のデータは復元用に保護します。よろしいですか？"))return;
+  if(hasHistory){historyQuarantineFailed=false;cleanHistory=sanitizeHistoryRecords(x.consultationHistory,{quarantine:true});if(historyQuarantineFailed)throw Error("history quarantine failed");}
   storeActive();
   if(!autosaveBlocked)save();
   const current=localStorage.getItem(STORAGE_KEY);
   if(current)writeAutoBackup(current,"バックアップ読み込み前の自動保護");
   localStorage.setItem(STORAGE_KEY,JSON.stringify(nextState));
-  localStorage.setItem(EVALUATION_KEY,JSON.stringify(cleanEvaluations));
-  localStorage.setItem(HISTORY_KEY,JSON.stringify(cleanHistory));
-  localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(cleanDeleted));
-  state=nextState;activeId=nextState.activeMemberId;memberEvaluations=cleanEvaluations;historyItems=cleanHistory;deletedMembers=cleanDeleted;
+  if(hasEvaluations)localStorage.setItem(EVALUATION_KEY,JSON.stringify(cleanEvaluations));
+  if(hasHistory)localStorage.setItem(HISTORY_KEY,JSON.stringify(cleanHistory));
+  if(hasDeleted)localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(cleanDeleted));
+  state=nextState;activeId=nextState.activeMemberId;if(hasEvaluations)memberEvaluations=cleanEvaluations;if(hasHistory)historyItems=cleanHistory;if(hasDeleted)deletedMembers=cleanDeleted;
   autosaveBlocked=false;draftsReady=false;
   $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;
   renderAll();draftsReady=true;save();alert("バックアップを安全に読み込みました。");
  }catch(err){
   for(const key of keys){try{if(before[key]===null)localStorage.removeItem(key);else localStorage.setItem(key,before[key]);}catch(rollbackError){console.warn("Import rollback failed",key,rollbackError);}}
-  state=oldState;memberEvaluations=oldEvaluations;historyItems=oldHistory;deletedMembers=oldDeleted;activeId=oldActiveId;autosaveBlocked=oldBlocked;draftsReady=false;
+  state=oldState;memberEvaluations=oldEvaluations;historyItems=oldHistory;deletedMembers=oldDeleted;activeId=oldActiveId;autosaveBlocked=oldBlocked;historyQuarantineFailed=oldQuarantineFailed;draftsReady=false;
   try{$("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";renderAll();}catch(renderError){console.warn("Import UI rollback failed",renderError);}
   draftsReady=oldReady;
   const status=$("saveStatus");if(status)status.textContent=oldBlocked?startupLoadMessage:"⚠ バックアップの読み込みに失敗しました。現在の内容は読み込み前の状態に戻しました。";
@@ -876,10 +892,23 @@ document.addEventListener("change",event=>{if(!draftsReady)return;const el=event
 
 
 const HISTORY_KEY="ai-team-5-project-history-v1";
+const HISTORY_QUARANTINE_KEY="ai-team-5-history-quarantine-v1";
+let historyQuarantineFailed=false;
 let historyItems=[];
 function loadHistory(){
- try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=sanitizeHistoryRecords(raw);}
- catch(error){historyItems=[];autosaveBlocked=true;startupLoadMessage="⚠ 履歴データを安全に読み込めません。履歴を上書きしないよう自動保存を停止しました。JSONバックアップから復元してください。";console.warn("History data was not loaded safely",error);}
+ historyQuarantineFailed=false;
+ try{
+  const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");
+  historyItems=sanitizeHistoryRecords(raw,{quarantine:true});
+  const archived=JSON.parse(localStorage.getItem(HISTORY_QUARANTINE_KEY)||"null");
+  if(archived?.records?.length){
+   const status=$("saveStatus");if(status)status.textContent="⚠ 一部の相談履歴に破損がありました。正常な履歴は表示し、破損分は隔離保管しました。";
+  }
+ }catch(error){
+  historyItems=[];
+  console.warn("History storage could not be parsed; raw storage is left untouched",error);
+  const status=$("saveStatus");if(status)status.textContent="⚠ 履歴データ全体を読み込めません。元データは保持し、現在の相談の自動保存は継続します。";
+ }
  renderHistory();
 }
 function captureProject(){
@@ -896,6 +925,7 @@ function captureProject(){
 }
 function saveCurrentToHistory(){
  if(autosaveBlocked){alert("データ保護のため保存を停止しています。先に有効なバックアップを読み込んでください。");return false;}
+ if(historyQuarantineFailed){alert("破損した履歴を退避できなかったため、履歴の変更を停止しています。端末の空き容量を確保して再読み込みしてください。現在の相談の自動保存は継続します。");return false;}
  const data=captureProject();
  if(!data.question.trim()&&!data.members.some(m=>(m.answer||"").trim())&&!data.reviewResult.trim()&&!data.finalAnswer.trim()){
   alert("相談テーマや回答を入力してから保存してください。");return;
@@ -906,7 +936,7 @@ function saveCurrentToHistory(){
  data.historyId=item.id;data.tags=item.tags;
  historyItems=historyItems.filter(x=>x.id!==item.id);
  historyItems.unshift(item);
- historyItems=historyItems.slice(0,30);
+ // Keep all existing history entries; no silent age-based deletion.
  try{
   localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));
   state.historyId=item.id;state.tags=item.tags;save();renderHistory();
@@ -960,7 +990,7 @@ function loadHistoryItem(id){
  save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
- if(autosaveBlocked)return;
+ if(autosaveBlocked||historyQuarantineFailed)return;
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  const answer=prompt("タグをカンマ区切りで入力してください（例：開発,調査,アイデア）",(item.tags||[]).join(","));
  if(answer===null)return;
@@ -969,7 +999,7 @@ function editHistoryTags(id){
  catch(error){alert("タグを保存できませんでした。");}
 }
 function deleteHistoryItem(id){
- if(autosaveBlocked)return;
+ if(autosaveBlocked||historyQuarantineFailed)return;
  if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
  historyItems=historyItems.filter(x=>x.id!==id);
  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
