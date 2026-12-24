@@ -149,7 +149,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <section class="card">
 <h2>04　回答を集める <small>COLLECT</small></h2>
 <div id="memberTabs" class="tabs"></div>
-<div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><div class="save-status" id="saveStatus" role="status" aria-live="polite">✓ 自動保存 ON｜入力内容はこの端末に自動保存されます</div>
+<div class="member-top"><b id="activeName">AIの回答</b><span class="count" id="answerCount">0件</span></div><div class="save-status" id="saveStatus" role="status" aria-live="polite">自動保存を準備しています。初期化が完了するまで入力内容は保存されません。</div>
 <label for="memberPrompt">選択中AI専用の質問文</label><textarea id="memberPrompt" readonly placeholder="下の「質問文を作る」を押すと、担当に合わせた質問文がここに表示されます"></textarea>
 <div class="actions"><button id="makeMemberPrompt">このAI用の質問文を作る</button><button class="secondary" id="copyMemberPrompt">質問文をコピー</button></div>
 <div id="shareImportNotice" class="share-import" hidden><b>他のアプリから共有された内容</b><p id="shareImportPreview"></p><div class="actions"><button id="importSharedContent">回答欄に取り込む</button><button class="secondary" id="dismissSharedContent">閉じる</button></div></div>
@@ -231,6 +231,9 @@ const CURRENT_SCHEMA_VERSION=4;
 let draftsReady=false;
 let autosaveBlocked=false;
 let startupLoadMessage="";
+let initializationFailed=false;
+let historyStorageUnreadable=false;
+let historyStatusMessage="";
 function isDraftField(el){
  if(!el||!el.id||["geminiApiKey","groqApiKey","fileInput"].includes(el.id))return false;
  const type=(el.type||"").toLowerCase();
@@ -240,7 +243,7 @@ function sanitizeMemberRecord(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("invalid member");
  const providerUrl=typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"";
  const provider=["none","gemini","groq"].includes(m.apiProvider)?m.apiProvider:({gemini:"gemini",groq:"groq"}[m.id]||"none");
- return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer:"",prompt:typeof m.prompt==="string"?m.prompt:"",sources:typeof m.sources==="string"?m.sources:"",apiProvider:provider,answerUpdatedAt:(typeof m.answerUpdatedAt==="string"||typeof m.answerUpdatedAt==="number")?m.answerUpdatedAt:""};
+ return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer:"",prompt:typeof m.prompt==="string"?m.prompt:"",sources:typeof m.sources==="string"?m.sources:"",apiProvider:provider,answerUpdatedAt:(typeof m.answerUpdatedAt==="string"||typeof m.answerUpdatedAt==="number")?String(m.answerUpdatedAt):""};
 }
 function sanitizeRoomMessage(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.text!=="string")throw Error("invalid room message");
@@ -288,13 +291,24 @@ function sanitizeHistoryRecords(value,options={}){
   }catch(error){invalid.push({index,reason:String(error&&error.message||error),item});}
  });
  if(invalid.length&&options.quarantine===true){
-  const prior=localStorage.getItem(HISTORY_QUARANTINE_KEY);
-  const record={createdAt:new Date().toISOString(),invalidCount:invalid.length,invalid};
-  const archive=prior?(()=>{try{return JSON.parse(prior);}catch(_){return null;}})():null;
-  const records=Array.isArray(archive?.records)?archive.records:[];
-  records.unshift(record);
-  try{localStorage.setItem(HISTORY_QUARANTINE_KEY,JSON.stringify({records}));}
-  catch(error){historyQuarantineFailed=true;console.warn("Invalid history archive could not be saved; history edits are blocked to protect the original records",error);}
+  try{
+   const prior=localStorage.getItem(HISTORY_QUARANTINE_KEY);
+   let archive={records:[]};
+   if(prior){
+    archive=JSON.parse(prior);
+    if(!archive||typeof archive!=="object"||!Array.isArray(archive.records))throw Error("invalid quarantine archive");
+   }
+   const fingerprint=item=>JSON.stringify(item);
+   const known=new Set(archive.records.flatMap(record=>Array.isArray(record?.invalid)?record.invalid.map(entry=>fingerprint(entry?.item)):[]));
+   const fresh=invalid.filter(entry=>!known.has(fingerprint(entry.item)));
+   if(fresh.length){
+    archive.records.unshift({createdAt:new Date().toISOString(),invalidCount:fresh.length,invalid:fresh});
+    localStorage.setItem(HISTORY_QUARANTINE_KEY,JSON.stringify(archive));
+   }
+  }catch(error){
+   historyQuarantineFailed=true;
+   console.warn("Invalid history archive could not be saved; history edits are blocked to protect the original records",error);
+  }
  }
  return valid;
 }
@@ -367,7 +381,7 @@ function save(){
  }
  try{
   localStorage.setItem(STORAGE_KEY,serialized);
-  if(status){const time=new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"});status.textContent=backupOk?"✓ 保存済み "+time+"｜更新前のデータも保護しています":"⚠ 保存済み "+time+"｜自動バックアップを作成できませんでした。JSONバックアップを書き出してください";}
+  if(status){const time=new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"});status.textContent=backupOk?"✓ 保存済み "+time+"｜更新前のデータも保護しています":"⚠ 保存済み "+time+"｜自動バックアップを作成できませんでした。JSONバックアップを書き出してください";if(historyStatusMessage)status.textContent=historyStatusMessage+"（現在の相談は保存済み "+time+"）";}
  }catch(error){
   if(status)status.textContent="⚠ 自動保存できませんでした。以前の保存データは残しています。すぐにJSONバックアップを書き出し、端末の空き容量を確認してください";
   console.warn("AI TEAM 5 save failed",error);
@@ -897,19 +911,25 @@ let historyQuarantineFailed=false;
 let historyItems=[];
 function loadHistory(){
  historyQuarantineFailed=false;
+ historyStorageUnreadable=false;
+ historyStatusMessage="";
  try{
   const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");
+  if(!Array.isArray(raw))throw Error("history root is not an array");
   historyItems=sanitizeHistoryRecords(raw,{quarantine:true});
-  const archived=JSON.parse(localStorage.getItem(HISTORY_QUARANTINE_KEY)||"null");
-  if(archived?.records?.length){
-   const status=$("saveStatus");if(status)status.textContent="⚠ 一部の相談履歴に破損がありました。正常な履歴は表示し、破損分は隔離保管しました。";
+  if(historyQuarantineFailed){
+   historyStatusMessage="⚠ 破損した履歴を退避できなかったため履歴の変更を停止しています。現在の相談の自動保存は継続します";
+  }else if(raw.length!==historyItems.length){
+   historyStatusMessage="⚠ 一部の相談履歴に破損がありました。正常な履歴は表示し、破損分は隔離保管しました。";
   }
  }catch(error){
   historyItems=[];
-  console.warn("History storage could not be parsed; raw storage is left untouched",error);
-  const status=$("saveStatus");if(status)status.textContent="⚠ 履歴データ全体を読み込めません。元データは保持し、現在の相談の自動保存は継続します。";
+  historyStorageUnreadable=true;
+  historyStatusMessage="⚠ 履歴データ全体を読み込めません。元データを保護するため履歴の変更を停止しています。現在の相談の自動保存は継続します。";
+  console.warn("History storage could not be parsed or validated; raw storage is left untouched and history mutations are blocked",error);
  }
  renderHistory();
+ const status=$("saveStatus");if(status&&historyStatusMessage)status.textContent=historyStatusMessage;
 }
 function captureProject(){
  storeActive();
@@ -925,6 +945,7 @@ function captureProject(){
 }
 function saveCurrentToHistory(){
  if(autosaveBlocked){alert("データ保護のため保存を停止しています。先に有効なバックアップを読み込んでください。");return false;}
+ if(historyStorageUnreadable){alert("履歴データ全体を読み込めないため、元データ保護のため履歴の変更を停止しています。元データをバックアップしてから修復してください。現在の相談の自動保存は継続します。");return false;}
  if(historyQuarantineFailed){alert("破損した履歴を退避できなかったため、履歴の変更を停止しています。端末の空き容量を確保して再読み込みしてください。現在の相談の自動保存は継続します。");return false;}
  const data=captureProject();
  if(!data.question.trim()&&!data.members.some(m=>(m.answer||"").trim())&&!data.reviewResult.trim()&&!data.finalAnswer.trim()){
@@ -990,7 +1011,7 @@ function loadHistoryItem(id){
  save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
- if(autosaveBlocked||historyQuarantineFailed)return;
+ if(autosaveBlocked||historyStorageUnreadable||historyQuarantineFailed)return;
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  const answer=prompt("タグをカンマ区切りで入力してください（例：開発,調査,アイデア）",(item.tags||[]).join(","));
  if(answer===null)return;
@@ -999,7 +1020,7 @@ function editHistoryTags(id){
  catch(error){alert("タグを保存できませんでした。");}
 }
 function deleteHistoryItem(id){
- if(autosaveBlocked||historyQuarantineFailed)return;
+ if(autosaveBlocked||historyStorageUnreadable||historyQuarantineFailed)return;
  if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
  historyItems=historyItems.filter(x=>x.id!==id);
  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
@@ -1181,7 +1202,7 @@ function renderRoom(){
  if([...select.options].some(o=>o.value===previous))select.value=previous;
  const messages=roomMessages();
  const answerMessages=state.members.filter(m=>(m.answer||"").trim()).map(m=>({id:"answer-"+m.id,sender:m.name,kind:"AI回答（既存データ）",text:m.answer,createdAt:m.answerUpdatedAt||""}));
- const all=[...messages,...answerMessages].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+ const all=[...messages,...answerMessages].sort((a,b)=>String(a.createdAt??"").localeCompare(String(b.createdAt??"")));
  feed.innerHTML=all.length?all.map(m=>'<article class="room-msg '+(m.sender==="あなた"?"mine":"")+'"><div class="meta"><b>'+esc(m.sender||"メンバー")+' · '+esc(m.kind||"メッセージ")+'</b><span>'+esc(m.createdAt?new Date(m.createdAt).toLocaleString("ja-JP"):"日時不明")+'</span></div><p>'+esc(m.text||"")+'</p></article>').join(""):'<p class="muted">この相談の会話はまだありません。最初のメッセージを投稿してみよう。</p>';
  feed.scrollTop=feed.scrollHeight;
 }
@@ -1266,9 +1287,19 @@ function init(){
  }
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode||"both";
  $("connectionMode").dispatchEvent(new Event("change"));
- renderAll();
- if(!autosaveBlocked){draftsReady=true;if(needsMigration)save();}
- else{$("saveStatus").textContent=startupLoadMessage||"⚠ 自動保存を停止しました。";}
+ try{
+  renderAll();
+  if(!autosaveBlocked){draftsReady=true;if(needsMigration)save();}
+  else{$("saveStatus").textContent=startupLoadMessage||"⚠ 自動保存を停止しました。";}
+ }catch(renderError){
+  initializationFailed=true;
+  autosaveBlocked=true;
+  draftsReady=false;
+  startupLoadMessage="⚠ アプリの初期化に失敗したため、自動保存を停止しました。元データは変更していません。ページを再読み込みする前にバックアップを確認してください。";
+  $("saveStatus").textContent=startupLoadMessage;
+  console.error("AI TEAM 5 initialization failed",renderError);
+ }
+ if(historyStatusMessage&&!autosaveBlocked)$("saveStatus").textContent=historyStatusMessage;
  checkStoragePersistence();
 }
 loadDeletedMembers();
