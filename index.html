@@ -998,8 +998,10 @@ function renderMemory(){
  const previousSource=source.value;
  source.innerHTML='<option value="">出典を指定しない</option>'+roomMessages().map(m=>'<option value="'+esc(m.id)+'">'+esc((m.sender||"投稿者")+"："+(m.text||"").slice(0,70))+'</option>').join("");
  if([...source.options].some(o=>o.value===previousSource))source.value=previousSource;
+ const previousTargets=[...targets.selectedOptions].map(o=>o.value);
  const previousFilter=filter.value;
  targets.innerHTML=state.members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name+'（'+m.role+'）')+'</option>').join("");
+ [...targets.options].forEach(o=>o.selected=previousTargets.includes(o.value));
  filter.innerHTML='<option value="">すべてのAI</option>'+state.members.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join("");
  if([...filter.options].some(o=>o.value===previousFilter))filter.value=previousFilter;
  const q=(search?.value||"").trim().toLowerCase(),filterId=filter.value;
