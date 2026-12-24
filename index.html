@@ -240,7 +240,7 @@ function sanitizeMemberRecord(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.id!=="string"||typeof m.name!=="string"||!m.id.trim()||!m.name.trim())throw Error("invalid member");
  const providerUrl=typeof m.providerUrl==="string"&&/^https:\/\//i.test(m.providerUrl)?m.providerUrl.slice(0,500):"";
  const provider=["none","gemini","groq"].includes(m.apiProvider)?m.apiProvider:({gemini:"gemini",groq:"groq"}[m.id]||"none");
- return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer:"",prompt:typeof m.prompt==="string"?m.prompt:"",sources:typeof m.sources==="string"?m.sources:"",apiProvider:provider,answerUpdatedAt:typeof m.answerUpdatedAt==="string"?m.answerUpdatedAt:""};
+ return{id:m.id.trim().slice(0,100),name:m.name.trim().slice(0,80),role:typeof m.role==="string"?m.role.slice(0,120):"担当未設定",providerUrl,answer:typeof m.answer==="string"?m.answer:"",prompt:typeof m.prompt==="string"?m.prompt:"",sources:typeof m.sources==="string"?m.sources:"",apiProvider:provider,answerUpdatedAt:(typeof m.answerUpdatedAt==="string"||typeof m.answerUpdatedAt==="number")?m.answerUpdatedAt:""};
 }
 function sanitizeRoomMessage(m){
  if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.text!=="string")throw Error("invalid room message");
