@@ -323,7 +323,7 @@ $("saveEvaluation").onclick=()=>{
  if(!m)return;
  memberEvaluations.push({memberId:m.id,memberName:m.name,score:Number($("evaluationScore").value),note:$("evaluationNote").value.trim().slice(0,2000),date:new Date().toLocaleString(),question:$("question").value.trim().slice(0,300)});
  memberEvaluations=memberEvaluations.slice(-500);
- saveEvaluations();$("evaluationNote").value="";renderEvaluations();
+ saveEvaluations();$("evaluationNote").value="";save();renderEvaluations();
 };
 const DELETED_MEMBERS_KEY="ai-team-5-deleted-members-v1";
 let deletedMembers=[];
@@ -863,7 +863,7 @@ $("newHistoryProject").onclick=()=>{
 };
 
 function renderAll(){
- render();renderEvaluations();renderHistory();renderDeletedMembers();restoreDraftFields();renderRoom();renderMemory();renderDecisions();
+ render();renderEvaluations();renderHistory();renderDeletedMembers();restoreDraftFields();renderHistory();renderRoom();renderMemory();renderDecisions();
 }
 function renderDecisions(){
  const select=$("decisionMember");if(!select)return;
