@@ -272,7 +272,7 @@ function answersText(){return state.members.map(m=>"【"+m.name+"｜"+m.role+"�
 const EVALUATION_KEY="ai-team-5-member-evaluations-v1";
 let memberEvaluations=[];
 function loadEvaluations(){
- try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?raw.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5):[];memberEvaluations.forEach(x=>{/* Preserve historical Muse evaluations under their original member ID. */});}
+ try{const raw=JSON.parse(localStorage.getItem(EVALUATION_KEY)||"[]");memberEvaluations=Array.isArray(raw)?raw.filter(x=>x&&typeof x.memberId==="string"&&Number.isInteger(Number(x.score))&&Number(x.score)>=1&&Number(x.score)<=5):[];}
  catch(error){memberEvaluations=[];}
 }
 function saveEvaluations(){
