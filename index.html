@@ -254,9 +254,10 @@ function sanitizeDecision(d){
  if(!d||typeof d!=="object"||Array.isArray(d)||typeof d.opinion!=="string")throw Error("invalid decision");
  return{memberId:typeof d.memberId==="string"?d.memberId.slice(0,100):"",memberName:typeof d.memberName==="string"?d.memberName.slice(0,100):"AI",opinion:d.opinion.slice(0,5000),reason:typeof d.reason==="string"?d.reason.slice(0,3000):"",createdAt:typeof d.createdAt==="string"?d.createdAt:""};
 }
-const DRAFT_EXCLUDED_IDS=new Set(["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer","answer","memberSources","accountMode","connectionMode","memoryEnabled","geminiApiKey","groqApiKey","fileInput"]);
+const DRAFT_EXCLUDED_IDS=new Set(["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer","answer","memberSources","memberPrompt","accountMode","connectionMode","memoryEnabled","geminiApiKey","groqApiKey","fileInput"]);
 function sanitizeProjectSnapshot(value){
  if(!value||typeof value!=="object"||Array.isArray(value)||!Array.isArray(value.members)||value.members.length<1||value.members.length>100)throw Error("invalid project");
+ if(value.schemaVersion!==undefined&&Number(value.schemaVersion)>CURRENT_SCHEMA_VERSION)throw Error("future project schema");
  const result={};
  const stringFields=["question","sharedPrompt","reviewPrompt","finalPrompt","reviewResult","finalAnswer"];
  for(const key of stringFields){if(value[key]!==undefined&&typeof value[key]!=="string")throw Error("invalid "+key);if(typeof value[key]==="string")result[key]=value[key].slice(0,100000);}
@@ -745,7 +746,7 @@ async function runPeerReviewAndSynthesis(){
 }
 $("runPeerReviewSynthesis").onclick=runPeerReviewAndSynthesis;
 $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.members.map(m=>"【"+m.name+"｜"+m.role+"】\n根拠・出典：\n"+(m.sources||"（未記録）")+"\n\n専用質問文：\n"+(m.prompt||"（未作成）")+"\n\n回答：\n"+(m.answer||"（未入力）")).join("\n\n");const evaluations=memberEvaluations.map(v=>"【"+v.memberName+"｜"+v.score+"/5】 "+(v.note||"")+" ("+(v.date||"")+")").join("\n");const decisions=(state.decisions||[]).map((d,i)=>(i+1)+". "+d.memberName+"\n採用意見："+d.opinion+"\n理由："+d.reason).join("\n\n");const report="【AI TEAM 5｜相談プロジェクトまとめ】\n\n【AIメンバー評価履歴】\n"+(evaluations||"（記録なし）")+"\n\n【採用意見の記録】\n"+(decisions||"（記録なし）")+"\n\n\n相談テーマ：\n"+(state.question||"（未設定）")+"\n\n【共通質問文】\n"+(state.sharedPrompt||"（未作成）")+"\n\n【メンバー別の質問文と回答】\n"+members+"\n\n【相互検証用の指示文】\n"+(state.reviewPrompt||"（未作成）")+"\n\n【相互検証結果】\n"+(state.reviewResult||"（未入力）")+"\n\n【最終指示文】\n"+(state.finalPrompt||"（未作成）")+"\n\n【完成した最終結論】\n"+(state.finalAnswer||"（未入力）");copyText(report);};
-$("exportData").onclick=()=>{try{storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...sanitizeProjectSnapshot(captureProject()),memberEvaluations:sanitizeEvaluationRecords(memberEvaluations),consultationHistory:sanitizeHistoryRecords(historyItems),deletedMembers:sanitizeDeletedMemberRecords(deletedMembers),schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
+$("exportData").onclick=()=>{try{if(autosaveBlocked){alert("データ保護のため書き出しを停止しています。先に有効なバックアップを読み込んでください。");return;}storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...sanitizeProjectSnapshot(captureProject()),memberEvaluations:sanitizeEvaluationRecords(memberEvaluations),consultationHistory:sanitizeHistoryRecords(historyItems),deletedMembers:sanitizeDeletedMemberRecords(deletedMembers),schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
 let lastDataHealthReport="";
 function runDataHealthCheck(){
  const host=$("dataHealthResult");if(!host)return;
@@ -878,7 +879,7 @@ const HISTORY_KEY="ai-team-5-project-history-v1";
 let historyItems=[];
 function loadHistory(){
  try{const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");historyItems=sanitizeHistoryRecords(raw);}
- catch(error){historyItems=[];console.warn("History data was not loaded safely",error);}
+ catch(error){historyItems=[];autosaveBlocked=true;startupLoadMessage="⚠ 履歴データを安全に読み込めません。履歴を上書きしないよう自動保存を停止しました。JSONバックアップから復元してください。";console.warn("History data was not loaded safely",error);}
  renderHistory();
 }
 function captureProject(){
@@ -894,6 +895,7 @@ function captureProject(){
  return sanitizeProjectSnapshot(snapshot);
 }
 function saveCurrentToHistory(){
+ if(autosaveBlocked){alert("データ保護のため保存を停止しています。先に有効なバックアップを読み込んでください。");return false;}
  const data=captureProject();
  if(!data.question.trim()&&!data.members.some(m=>(m.answer||"").trim())&&!data.reviewResult.trim()&&!data.finalAnswer.trim()){
   alert("相談テーマや回答を入力してから保存してください。");return;
@@ -958,6 +960,7 @@ function loadHistoryItem(id){
  save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
+ if(autosaveBlocked)return;
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  const answer=prompt("タグをカンマ区切りで入力してください（例：開発,調査,アイデア）",(item.tags||[]).join(","));
  if(answer===null)return;
@@ -966,6 +969,7 @@ function editHistoryTags(id){
  catch(error){alert("タグを保存できませんでした。");}
 }
 function deleteHistoryItem(id){
+ if(autosaveBlocked)return;
  if(!confirm("この履歴を削除しますか？この操作は元に戻せません。"))return;
  historyItems=historyItems.filter(x=>x.id!==id);
  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(historyItems));renderHistory();}
