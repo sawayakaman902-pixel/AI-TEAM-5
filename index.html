@@ -849,10 +849,27 @@ function loadHistoryItem(id){
  const item=historyItems.find(x=>x.id===id);if(!item)return;
  if(!confirm("現在の作業内容を保存してから、この履歴を開きます。よろしいですか？"))return;
  storeActive();save();
- state={...item.data,members:item.data.members.map(m=>({...m})),decisions:Array.isArray(item.data.decisions)?item.data.decisions:[]};
+ const current=state,data=item.data||{};
+ // Older history snapshots may not contain workspace-wide shared data or drafts.
+ // Keep current values for missing fields instead of clearing the active workspace.
+ state={
+  ...current,...data,
+  members:Array.isArray(data.members)?data.members.map(m=>({...m})):current.members.map(m=>({...m})),
+  decisions:Array.isArray(data.decisions)?data.decisions:(Array.isArray(current.decisions)?current.decisions:[]),
+  roomMessages:Array.isArray(data.roomMessages)?data.roomMessages:(Array.isArray(current.roomMessages)?current.roomMessages:[]),
+  memoryItems:Array.isArray(data.memoryItems)?data.memoryItems:(Array.isArray(current.memoryItems)?current.memoryItems:[]),
+  memoryEnabled:typeof data.memoryEnabled==="boolean"?data.memoryEnabled:current.memoryEnabled===true,
+  tags:Array.isArray(data.tags)?data.tags:(Array.isArray(current.tags)?current.tags:[]),
+  historyId:typeof data.historyId==="string"?data.historyId:(typeof current.historyId==="string"?current.historyId:""),
+  formDrafts:data.formDrafts&&typeof data.formDrafts==="object"&&!Array.isArray(data.formDrafts)?data.formDrafts:(current.formDrafts||{})
+ };
  activeId=state.members.some(m=>m.id===state.activeMemberId)?state.activeMemberId:state.members[0].id;
+ // The connection-mode listener calls save(); suppress it until the history UI is restored.
+ draftsReady=false;
  $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("connectionMode").value=state.connectionMode||"both";$("connectionMode").dispatchEvent(new Event("change"));
- render();renderDecisions();renderEvaluations();renderRoom();renderMemory();save();window.scrollTo({top:0,behavior:"smooth"});
+ renderAll();
+ draftsReady=true;
+ save();window.scrollTo({top:0,behavior:"smooth"});
 }
 function editHistoryTags(id){
  const item=historyItems.find(x=>x.id===id);if(!item)return;
@@ -1065,14 +1082,14 @@ function buildRoomPrompt(){
 $("roomPost").onclick=()=>{
  const text=$("roomComposer").value.trim();if(!text){$("roomStatus").textContent="投稿内容を入力してください。";return;}
  roomMessages().push({id:"msg-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),sender:"あなた",kind:"ルーム投稿",text,createdAt:new Date().toISOString(),recipient:$("roomRecipient").value});
- save();$("roomComposer").value="";renderRoom();$("roomStatus").textContent="ルームに保存しました。AIへ依頼する場合は宛先を選び、質問文をコピーしてください。";
+ $("roomComposer").value="";save();renderRoom();$("roomStatus").textContent="ルームに保存しました。AIへ依頼する場合は宛先を選び、質問文をコピーしてください。";
 };
 $("roomCopyPrompt").onclick=()=>{
  const prompt=buildRoomPrompt();if(!prompt)return;
  const fallback=()=>{const t=document.createElement("textarea");t.value=prompt;document.body.appendChild(t);t.select();try{document.execCommand("copy");$("roomStatus").textContent="宛先別の質問文をコピーしました。";}catch(e){$("roomStatus").textContent="コピーできませんでした。";}t.remove();};
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(prompt).then(()=>$("roomStatus").textContent="宛先別の質問文をコピーしました。").catch(fallback);else fallback();
 };
-$("roomClearComposer").onclick=()=>{$("roomComposer").value="";$("roomStatus").textContent="入力欄を消去しました。";};
+$("roomClearComposer").onclick=()=>{$("roomComposer").value="";save();$("roomStatus").textContent="入力欄を消去しました。";};
 
 function init(){
  let needsMigration=false;
