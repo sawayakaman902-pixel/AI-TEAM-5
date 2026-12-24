@@ -287,7 +287,7 @@ function sanitizeHistoryRecords(value,options={}){
    valid.push({id:item.id.slice(0,160),title:item.title.slice(0,100),updatedAt:typeof item.updatedAt==="string"?item.updatedAt:"",tags,data});
   }catch(error){invalid.push({index,reason:String(error&&error.message||error),item});}
  });
- if(invalid.length&&options.quarantine!==false){
+ if(invalid.length&&options.quarantine===true){
   const prior=localStorage.getItem(HISTORY_QUARANTINE_KEY);
   const record={createdAt:new Date().toISOString(),invalidCount:invalid.length,invalid};
   const archive=prior?(()=>{try{return JSON.parse(prior);}catch(_){return null;}})():null;
@@ -835,7 +835,7 @@ $("restoreAutoBackup").onclick=()=>{
 $("importData").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
- const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,EVALUATION_KEY,HISTORY_KEY,DELETED_MEMBERS_KEY];
+ const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,EVALUATION_KEY,HISTORY_KEY,DELETED_MEMBERS_KEY,HISTORY_QUARANTINE_KEY];
  const before=Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]));
  const oldState=JSON.parse(JSON.stringify(state)),oldEvaluations=JSON.parse(JSON.stringify(memberEvaluations)),oldHistory=JSON.parse(JSON.stringify(historyItems)),oldDeleted=JSON.parse(JSON.stringify(deletedMembers)),oldActiveId=activeId,oldBlocked=autosaveBlocked,oldReady=draftsReady;
  try{
@@ -856,12 +856,13 @@ $("fileInput").onchange=async e=>{
   };
   nextState.activeMemberId=nextState.members.some(m=>m.id===nextState.activeMemberId)?nextState.activeMemberId:nextState.members[0].id;
   const cleanEvaluations=x.memberEvaluations===undefined?oldEvaluations:sanitizeEvaluationRecords(x.memberEvaluations);
-  const cleanHistory=x.consultationHistory===undefined?oldHistory:sanitizeHistoryRecords(x.consultationHistory);
+  let cleanHistory=x.consultationHistory===undefined?oldHistory:null;
   const cleanDeleted=x.deletedMembers===undefined?oldDeleted:sanitizeDeletedMemberRecords(x.deletedMembers);
   const hasEvaluations=Object.prototype.hasOwnProperty.call(x,"memberEvaluations");
   const hasHistory=Object.prototype.hasOwnProperty.call(x,"consultationHistory");
   const hasDeleted=Object.prototype.hasOwnProperty.call(x,"deletedMembers");
   if(!confirm("バックアップの内容で現在の相談・AIメンバー・履歴を置き換えます。現在のデータは復元用に保護します。よろしいですか？"))return;
+  if(hasHistory)cleanHistory=sanitizeHistoryRecords(x.consultationHistory,{quarantine:true});
   storeActive();
   if(!autosaveBlocked)save();
   const current=localStorage.getItem(STORAGE_KEY);
@@ -896,7 +897,7 @@ let historyItems=[];
 function loadHistory(){
  try{
   const raw=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");
-  historyItems=sanitizeHistoryRecords(raw);
+  historyItems=sanitizeHistoryRecords(raw,{quarantine:true});
   const archived=JSON.parse(localStorage.getItem(HISTORY_QUARANTINE_KEY)||"null");
   if(archived?.records?.length){
    const status=$("saveStatus");if(status)status.textContent="⚠ 一部の相談履歴に破損がありました。正常な履歴は表示し、破損分は隔離保管しました。";
