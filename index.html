@@ -870,13 +870,13 @@ $("fileInput").onchange=async e=>{
   };
   nextState.activeMemberId=nextState.members.some(m=>m.id===nextState.activeMemberId)?nextState.activeMemberId:nextState.members[0].id;
   const cleanEvaluations=x.memberEvaluations===undefined?oldEvaluations:sanitizeEvaluationRecords(x.memberEvaluations);
-  let cleanHistory=x.consultationHistory===undefined?oldHistory:null;
+  let cleanHistory=x.consultationHistory===undefined?oldHistory:null,importedHistoryHasQuarantine=false;
   const cleanDeleted=x.deletedMembers===undefined?oldDeleted:sanitizeDeletedMemberRecords(x.deletedMembers);
   const hasEvaluations=Object.prototype.hasOwnProperty.call(x,"memberEvaluations");
   const hasHistory=Object.prototype.hasOwnProperty.call(x,"consultationHistory");
   const hasDeleted=Object.prototype.hasOwnProperty.call(x,"deletedMembers");
   if(!confirm("バックアップの内容で現在の相談・AIメンバー・履歴を置き換えます。現在のデータは復元用に保護します。よろしいですか？"))return;
-  if(hasHistory){historyQuarantineFailed=false;cleanHistory=sanitizeHistoryRecords(x.consultationHistory,{quarantine:true});if(historyQuarantineFailed)throw Error("history quarantine failed");}
+  if(hasHistory){historyQuarantineFailed=false;const importedHistoryCount=Array.isArray(x.consultationHistory)?x.consultationHistory.length:0;cleanHistory=sanitizeHistoryRecords(x.consultationHistory,{quarantine:true});if(historyQuarantineFailed)throw Error("history quarantine failed");importedHistoryHasQuarantine=importedHistoryCount!==cleanHistory.length;}
   storeActive();
   if(!autosaveBlocked)save();
   const current=localStorage.getItem(STORAGE_KEY);
@@ -885,7 +885,7 @@ $("fileInput").onchange=async e=>{
   if(hasEvaluations)localStorage.setItem(EVALUATION_KEY,JSON.stringify(cleanEvaluations));
   if(hasHistory)localStorage.setItem(HISTORY_KEY,JSON.stringify(cleanHistory));
   if(hasDeleted)localStorage.setItem(DELETED_MEMBERS_KEY,JSON.stringify(cleanDeleted));
-  state=nextState;activeId=nextState.activeMemberId;if(hasEvaluations)memberEvaluations=cleanEvaluations;if(hasHistory){historyItems=cleanHistory;historyStorageUnreadable=false;historyQuarantineFailed=false;historyStatusMessage="";}if(hasDeleted)deletedMembers=cleanDeleted;
+  state=nextState;activeId=nextState.activeMemberId;if(hasEvaluations)memberEvaluations=cleanEvaluations;if(hasHistory){historyItems=cleanHistory;historyStorageUnreadable=false;historyQuarantineFailed=false;historyStatusMessage=importedHistoryHasQuarantine?"⚠ 一部の相談履歴に破損がありました。正常な履歴は表示し、破損分は隔離保管しました。":"";}if(hasDeleted)deletedMembers=cleanDeleted;
   autosaveBlocked=false;draftsReady=false;
   $("question").value=state.question||"";$("sharedPrompt").value=state.sharedPrompt||"";$("reviewPrompt").value=state.reviewPrompt||"";$("finalPrompt").value=state.finalPrompt||"";$("reviewResult").value=state.reviewResult||"";$("finalAnswer").value=state.finalAnswer||"";$("accountMode").value="personal";$("connectionMode").value=state.connectionMode;
   renderAll();draftsReady=true;save();alert("バックアップを安全に読み込みました。");
