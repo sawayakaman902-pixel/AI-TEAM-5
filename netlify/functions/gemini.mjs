@@ -12,7 +12,8 @@ const GENERATE_MAX_REQUESTS = 10;
 
 // Best-effort per-instance throttle. Netlify may run multiple instances, so this
 // is not a substitute for a distributed rate limiter at the edge.
-const authAttempts = new Map();\nconst generateRequests = new Map();
+const authAttempts = new Map();
+const generateRequests = new Map();
 
 function json(statusCode, payload, headers = {}) {
   return {
