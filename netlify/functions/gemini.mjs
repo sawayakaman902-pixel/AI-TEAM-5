@@ -26,18 +26,29 @@ function json(statusCode, payload, headers = {}) {
 function allowedOrigin(event) {
   const configured = process.env.APP_ORIGIN;
   const origin = event.headers?.origin || event.headers?.Origin || "";
-  return Boolean(configured && origin && origin === configured);
+  if (!configured || !origin) return false;
+  try {
+    const parsed = new URL(configured);
+    // Compare the browser Origin with the canonical HTTPS origin. This also
+    // lets the browser reach POST and receive a useful 503 when APP_ORIGIN has
+    // a harmless formatting mistake such as a trailing slash or path.
+    return parsed.protocol === "https:" && origin === parsed.origin;
+  } catch {
+    return false;
+  }
 }
 
 function corsHeaders(event) {
-  const origin = event.headers?.origin || event.headers?.Origin || "";
-  return {
-    "Access-Control-Allow-Origin": origin,
+  const headers = {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin"
   };
+  if (allowedOrigin(event)) {
+    headers["Access-Control-Allow-Origin"] = event.headers?.origin || event.headers?.Origin || "";
+  }
+  return headers;
 }
 
 function constantTimeHexEqual(left, right) {
