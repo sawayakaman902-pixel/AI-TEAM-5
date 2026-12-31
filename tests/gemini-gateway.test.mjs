@@ -108,7 +108,7 @@ test("fails closed when token secret is shorter than 32 characters", async () =>
   process.env.AI_TEAM_TOKEN_SECRET = "x";
   const response = await handler(event({ action: "authenticate", passphrase }));
   assert.equal(response.statusCode, 503);
-  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured" });
+  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured", reason: "token_secret_too_short" });
 });
 
 test("fails closed when passphrase digest is malformed", async () => {
