@@ -15,7 +15,16 @@
 
 このHTMLは端末内のWeb Crypto機能で生成し、通信やlocalStorage保存を行いません。オフラインでも動作します。暗号機能が使えない場合は、オンラインのハッシュ生成サイトへ代替入力せず、そこで中止してください。
 
-### 2. Netlifyに環境変数を登録する
+### 2. Netlifyへリポジトリをインポートする
+
+1. GitHubリポジトリをNetlifyへインポートします。
+2. リポジトリのルートをBase directoryとして維持します。
+3. `netlify.toml` の設定を使い、Publish directoryが `netlify/empty`、Functions directoryが `netlify/functions` であることを確認します。
+4. Publish directoryを `.` やリポジトリ全体に変更しないでください。
+5. 環境変数を登録してデプロイします。既存のGitHub PagesアプリのURLはそのまま使います。
+
+
+### 3. Netlifyに環境変数を登録する
 
 Netlifyで対象サイトを開き、サイト設定の環境変数（Environment variables）に次の4項目を登録します。値はGitHubやチャットに共有しません。
 
@@ -26,13 +35,6 @@ Netlifyで対象サイトを開き、サイト設定の環境変数（Environmen
 
 `APP_ORIGIN` が不正な場合、関数は403ではなく503で停止し、レスポンスの `reason` に設定理由を返します。秘密の値そのものはレスポンスに含めません。
 
-### 3. Netlifyの公開範囲を確認する
-
-1. GitHubリポジトリをNetlifyへインポートします。
-2. リポジトリのルートをBase directoryとして維持します。
-3. `netlify.toml` の設定を使い、Publish directoryが `netlify/empty`、Functions directoryが `netlify/functions` であることを確認します。
-4. Publish directoryを `.` やリポジトリ全体に変更しないでください。
-5. 環境変数を登録してデプロイします。既存のGitHub PagesアプリのURLはそのまま使います。
 
 ### 4. 実機・実デプロイ確認
 
