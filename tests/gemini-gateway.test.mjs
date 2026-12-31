@@ -42,10 +42,10 @@ test("answers CORS preflight only for the configured origin", async () => {
 
 test("rejects incorrect passphrases and throttles repeated attempts per instance", async () => {
   for (let i = 0; i < 5; i++) {
-    const response = await handler(event({ action: "authenticate", passphrase: "wrong-passphrase" }));
+    const response = await handler(event({ action: "authenticate", passphrase: "wrong-passphrase" }, { ...origin, "x-nf-client-connection-ip": "192.0.2.11" }));
     assert.equal(response.statusCode, 401);
   }
-  const blocked = await handler(event({ action: "authenticate", passphrase }));
+  const blocked = await handler(event({ action: "authenticate", passphrase }, { ...origin, "x-nf-client-connection-ip": "192.0.2.11" }));
   assert.equal(blocked.statusCode, 429);
 });
 
