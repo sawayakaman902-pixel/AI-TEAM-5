@@ -6,11 +6,11 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_PROMPT_CHARS = 12000;
 const REQUEST_TIMEOUT_MS = 45000;
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
-const AUTH_MAX_ATTEMPTS = 5;
+const AUTH_MAX_ATTEMPTS = 5;\nconst GENERATE_WINDOW_MS = 5 * 60 * 1000;\nconst GENERATE_MAX_REQUESTS = 10;
 
 // Best-effort per-instance throttle. Netlify may run multiple instances, so this
 // is not a substitute for a distributed rate limiter at the edge.
-const authAttempts = new Map();
+const authAttempts = new Map();\nconst generateRequests = new Map();
 
 function json(statusCode, payload, headers = {}) {
   return {
@@ -84,6 +84,20 @@ function recordAuthFailure(key, now = Date.now()) {
   }
 }
 
+function isGenerateThrottled(key, now = Date.now()) {
+  const current = generateRequests.get(key);
+  if (!current || now - current.startedAt >= GENERATE_WINDOW_MS) {
+    generateRequests.set(key, { startedAt: now, count: 0 });
+    return false;
+  }
+  return current.count >= GENERATE_MAX_REQUESTS;
+}
+
+function recordGenerateRequest(key) {
+  const current = generateRequests.get(key);
+  if (current) current.count += 1;
+}
+
 function parseBody(event) {
   if (!event.body || typeof event.body !== "string") return null;
   const raw = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
@@ -133,6 +147,10 @@ export async function handler(event) {
   if (!verifyToken(token, process.env.AI_TEAM_TOKEN_SECRET)) {
     return json(401, { error: "authentication_required" }, cors);
   }
+
+  const clientKey = getClientKey(event);
+  if (isGenerateThrottled(clientKey)) return json(429, { error: "request_limit_reached" }, cors);
+  recordGenerateRequest(clientKey);
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
