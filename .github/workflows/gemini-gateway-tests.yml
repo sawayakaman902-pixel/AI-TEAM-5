@@ -1,0 +1,17 @@
+name: Gemini gateway tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feat/netlify-gemini-gateway-pr1"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test tests/gemini-gateway.test.mjs
