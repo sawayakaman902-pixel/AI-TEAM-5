@@ -146,13 +146,17 @@ function parseBody(event) {
 
 export async function handler(event) {
   const cors = corsHeaders(event);
-  const configurationError = gatewayConfigurationError();
-  if (configurationError) {
-    return json(503, { error: "gateway_not_configured", reason: configurationError }, cors);
-  }
+  // CORS preflight must not depend on API credentials or other gateway secrets.
   if (event.httpMethod === "OPTIONS") {
     if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
     return { statusCode: 204, headers: cors, body: "" };
+  }
+  const configurationError = gatewayConfigurationError();
+  if (configurationError) {
+    const payload = allowedOrigin(event)
+      ? { error: "gateway_not_configured", reason: configurationError }
+      : { error: "gateway_not_configured" };
+    return json(503, payload, cors);
   }
   if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed" }, cors);
   if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
