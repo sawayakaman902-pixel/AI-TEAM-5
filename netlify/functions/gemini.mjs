@@ -133,8 +133,7 @@ export async function handler(event) {
   }
   if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed" }, cors);
   if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
-  if (!configuredOrigin || !process.env.AI_TEAM_PASSPHRASE_SHA256 ||
-      !process.env.AI_TEAM_TOKEN_SECRET || !process.env.GEMINI_API_KEY) {
+  if (!configuredOrigin || !gatewayIsConfigured()) {
     return json(503, { error: "gateway_not_configured" }, cors);
   }
 
