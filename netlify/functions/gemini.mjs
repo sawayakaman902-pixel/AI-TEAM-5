@@ -6,7 +6,9 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_PROMPT_CHARS = 12000;
 const REQUEST_TIMEOUT_MS = 45000;
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
-const AUTH_MAX_ATTEMPTS = 5;\nconst GENERATE_WINDOW_MS = 5 * 60 * 1000;\nconst GENERATE_MAX_REQUESTS = 10;
+const AUTH_MAX_ATTEMPTS = 5;
+const GENERATE_WINDOW_MS = 5 * 60 * 1000;
+const GENERATE_MAX_REQUESTS = 10;
 
 // Best-effort per-instance throttle. Netlify may run multiple instances, so this
 // is not a substitute for a distributed rate limiter at the edge.
