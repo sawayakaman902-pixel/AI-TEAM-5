@@ -101,6 +101,22 @@ function recordGenerateRequest(key) {
   if (current) current.count += 1;
 }
 
+function pruneExpiredEntries(map, windowMs, now = Date.now()) {
+  for (const [key, value] of map) {
+    if (!value || now - value.startedAt >= windowMs) map.delete(key);
+  }
+}
+
+function gatewayIsConfigured() {
+  return Boolean(
+    process.env.APP_ORIGIN &&
+    /^[a-f0-9]{64}$/i.test(process.env.AI_TEAM_PASSPHRASE_SHA256 || "") &&
+    typeof process.env.AI_TEAM_TOKEN_SECRET === "string" &&
+    process.env.AI_TEAM_TOKEN_SECRET.length >= 32 &&
+    process.env.GEMINI_API_KEY
+  );
+}
+
 function parseBody(event) {
   if (!event.body || typeof event.body !== "string") return null;
   const raw = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
@@ -117,8 +133,7 @@ export async function handler(event) {
   }
   if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed" }, cors);
   if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
-  if (!configuredOrigin || !process.env.AI_TEAM_PASSPHRASE_SHA256 ||
-      !process.env.AI_TEAM_TOKEN_SECRET || !process.env.GEMINI_API_KEY) {
+  if (!configuredOrigin || !gatewayIsConfigured()) {
     return json(503, { error: "gateway_not_configured" }, cors);
   }
 
@@ -126,6 +141,9 @@ export async function handler(event) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json(400, { error: "invalid_json" }, cors);
   }
+
+  pruneExpiredEntries(authAttempts, AUTH_WINDOW_MS);
+  pruneExpiredEntries(generateRequests, GENERATE_WINDOW_MS);
 
   if (body.action === "authenticate") {
     const clientKey = getClientKey(event);
@@ -151,14 +169,14 @@ export async function handler(event) {
     return json(401, { error: "authentication_required" }, cors);
   }
 
-  const clientKey = getClientKey(event);
-  if (isGenerateThrottled(clientKey)) return json(429, { error: "request_limit_reached" }, cors);
-  recordGenerateRequest(clientKey);
-
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
     return json(400, { error: "invalid_prompt" }, cors);
   }
+
+  const clientKey = getClientKey(event);
+  if (isGenerateThrottled(clientKey)) return json(429, { error: "request_limit_reached" }, cors);
+  recordGenerateRequest(clientKey);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);

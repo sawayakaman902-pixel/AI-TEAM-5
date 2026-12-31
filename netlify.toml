@@ -1,0 +1,6 @@
+[build]
+  publish = "netlify/empty"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"

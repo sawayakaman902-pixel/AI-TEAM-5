@@ -102,3 +102,44 @@ test("does not expose provider error details", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("fails closed when token secret is shorter than 32 characters", async () => {
+  process.env.AI_TEAM_TOKEN_SECRET = "x";
+  const response = await handler(event({ action: "authenticate", passphrase }));
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured" });
+});
+
+test("fails closed when passphrase digest is malformed", async () => {
+  process.env.AI_TEAM_PASSPHRASE_SHA256 = "not-a-sha256-digest";
+  const response = await handler(event({ action: "authenticate", passphrase }));
+  assert.equal(response.statusCode, 503);
+});
+
+test("invalid prompts do not consume the generation request allowance", async () => {
+  const token = await authenticate();
+  const headers = { ...origin, authorization: "Bearer " + token };
+  for (let i = 0; i < 12; i++) {
+    const response = await handler(event({ action: "generate", prompt: " " }, headers));
+    assert.equal(response.statusCode, 400);
+  }
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ candidates: [{ content: { parts: [{ text: "成功" }] } }] })
+  });
+  try {
+    const response = await handler(event({ action: "generate", prompt: "有効な質問" }, headers));
+    assert.equal(response.statusCode, 200);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("rejects request bodies above the configured byte limit", async () => {
+  const oversizedBody = JSON.stringify({ action: "authenticate", passphrase: "x".repeat(17000) });
+  const response = await handler({ httpMethod: "POST", headers: origin, body: oversizedBody });
+  assert.equal(response.statusCode, 400);
+});
