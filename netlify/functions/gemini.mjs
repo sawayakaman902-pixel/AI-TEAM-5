@@ -143,6 +143,9 @@ export async function handler(event) {
     return json(400, { error: "invalid_json" }, cors);
   }
 
+  pruneExpiredEntries(authAttempts, AUTH_WINDOW_MS);
+  pruneExpiredEntries(generateRequests, GENERATE_WINDOW_MS);
+
   if (body.action === "authenticate") {
     const clientKey = getClientKey(event);
     if (isAuthThrottled(clientKey)) return json(429, { error: "too_many_attempts" }, cors);
@@ -167,14 +170,14 @@ export async function handler(event) {
     return json(401, { error: "authentication_required" }, cors);
   }
 
-  const clientKey = getClientKey(event);
-  if (isGenerateThrottled(clientKey)) return json(429, { error: "request_limit_reached" }, cors);
-  recordGenerateRequest(clientKey);
-
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
     return json(400, { error: "invalid_prompt" }, cors);
   }
+
+  const clientKey = getClientKey(event);
+  if (isGenerateThrottled(clientKey)) return json(429, { error: "request_limit_reached" }, cors);
+  recordGenerateRequest(clientKey);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
