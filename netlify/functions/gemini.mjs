@@ -121,7 +121,7 @@ export async function handler(event) {
     const digest = createHash("sha256").update(supplied, "utf8").digest("hex");
     if (!constantTimeHexEqual(digest, process.env.AI_TEAM_PASSPHRASE_SHA256)) {
       recordAuthFailure(clientKey);
-      return json(401, { error: "authentication_failed", ...cors });
+      return json(401, { error: "authentication_failed" }, cors);
     }
     authAttempts.delete(clientKey);
     return json(200, { token: issueToken(process.env.AI_TEAM_TOKEN_SECRET) }, cors);
