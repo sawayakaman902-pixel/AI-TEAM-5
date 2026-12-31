@@ -108,7 +108,7 @@ test("fails closed when token secret is shorter than 32 characters", async () =>
   process.env.AI_TEAM_TOKEN_SECRET = "x";
   const response = await handler(event({ action: "authenticate", passphrase }));
   assert.equal(response.statusCode, 503);
-  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured" });
+  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured", reason: "token_secret_too_short" });
 });
 
 test("fails closed when passphrase digest is malformed", async () => {
@@ -142,4 +142,28 @@ test("rejects request bodies above the configured byte limit", async () => {
   const oversizedBody = JSON.stringify({ action: "authenticate", passphrase: "x".repeat(17000) });
   const response = await handler({ httpMethod: "POST", headers: origin, body: oversizedBody });
   assert.equal(response.statusCode, 400);
+});
+
+
+test("rejects APP_ORIGIN with a trailing slash using a diagnostic 503", async () => {
+  process.env.APP_ORIGIN = "https://example.github.io/";
+  const response = await handler(event({ action: "authenticate", passphrase }, { origin: "https://example.github.io/" }));
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(JSON.parse(response.body), {
+    error: "gateway_not_configured",
+    reason: "app_origin_must_be_https_origin_without_path_or_trailing_slash"
+  });
+});
+
+test("rejects APP_ORIGIN containing a path using a diagnostic 503", async () => {
+  process.env.APP_ORIGIN = "https://example.github.io/app";
+  const response = await handler(event({ action: "authenticate", passphrase }, { origin: "https://example.github.io" }));
+  assert.equal(response.statusCode, 503);
+  assert.equal(JSON.parse(response.body).reason, "app_origin_must_be_https_origin_without_path_or_trailing_slash");
+});
+
+test("accepts a valid HTTPS origin without a trailing slash", async () => {
+  process.env.APP_ORIGIN = "https://example.github.io";
+  const response = await handler(event({ action: "authenticate", passphrase }));
+  assert.equal(response.statusCode, 200);
 });

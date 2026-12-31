@@ -1,5 +1,56 @@
 # Netlify Gemini Gateway — Phase 1
 
+## 日本語セットアップ手順（Androidスマートフォン向け）
+
+この手順では、既存のAI TEAM 5アプリ（GitHub Pages）を移動・変更せず、Gemini APIへの接続口だけをNetlifyに用意します。**Netlifyの公開フォルダーは必ず `netlify/empty`** にします。
+
+### 1. 秘密情報をスマホ内で作る
+
+1. Chromeで [秘密情報ジェネレーター](https://github.com/sawayakaman902-pixel/AI-TEAM-5/blob/main/tools/netlify-secret-generator.html) を開きます。
+2. ファイルの「Raw」を開き、Chromeのダウンロード機能でHTMLファイルを保存します。
+3. Androidの「ダウンロード」または「Files」アプリから保存したHTMLをChromeで開きます。
+4. 12〜256文字の新しい合言葉を入力し、「ハッシュと秘密鍵を生成」を押します。
+5. 表示されたハッシュと秘密鍵を、それぞれNetlifyの環境変数欄へ直接コピーします。チャット、GitHub、PR、HTMLファイルには貼り付けないでください。
+6. 作業後は「入力・生成結果を消去」を押します。クリップボードにコピーした値は、必要に応じて端末側でも上書き・消去してください。
+
+このHTMLは端末内のWeb Crypto機能で生成し、通信やlocalStorage保存を行いません。オフラインでも動作します。暗号機能が使えない場合は、オンラインのハッシュ生成サイトへ代替入力せず、そこで中止してください。
+
+### 2. Netlifyに環境変数を登録する
+
+Netlifyで対象サイトを開き、サイト設定の環境変数（Environment variables）に次の4項目を登録します。値はGitHubやチャットに共有しません。
+
+- `APP_ORIGIN`：GitHub Pagesアプリのオリジン。例 `https://OWNER.github.io`。**末尾の /、パス、クエリ、フラグメントを付けません。HTTPS必須です。**
+- `GEMINI_API_KEY`：Google AI Studioで取得したGemini APIキー。
+- `AI_TEAM_PASSPHRASE_SHA256`：ジェネレーターのハッシュ出力。
+- `AI_TEAM_TOKEN_SECRET`：ジェネレーターの秘密鍵出力。
+
+`APP_ORIGIN` が不正な場合、関数は403ではなく503で停止し、レスポンスの `reason` に設定理由を返します。秘密の値そのものはレスポンスに含めません。
+
+### 3. Netlifyの公開範囲を確認する
+
+1. GitHubリポジトリをNetlifyへインポートします。
+2. リポジトリのルートをBase directoryとして維持します。
+3. `netlify.toml` の設定を使い、Publish directoryが `netlify/empty`、Functions directoryが `netlify/functions` であることを確認します。
+4. Publish directoryを `.` やリポジトリ全体に変更しないでください。
+5. 環境変数を登録してデプロイします。既存のGitHub PagesアプリのURLはそのまま使います。
+
+### 4. 実機・実デプロイ確認
+
+本番利用前に、Androidスマホで以下を確認してください。
+
+- [ ] ジェネレーターHTMLがネットワーク接続なしで開き、ハッシュと秘密鍵を生成できる。
+- [ ] 「入力・生成結果を消去」で入力欄と出力欄が空になる。
+- [ ] 4つの環境変数をNetlifyだけに登録し、チャットやGitHubに秘密情報を貼っていない。
+- [ ] NetlifyのPublish directoryが `netlify/empty` のみである。
+- [ ] 正しい合言葉では認証でき、誤った合言葉では認証が拒否される。
+- [ ] 実際のGemini APIリクエストが成功し、失敗・タイムアウト時も安全に処理される。
+- [ ] 既存GitHub PagesアプリのURL、localStorage、履歴、下書き、バックアップが変化していない。
+- [ ] APIキー、合言葉、ハッシュ、秘密鍵、BearerトークンがGitHub・HTML・JavaScript・localStorage・JSONバックアップに含まれていない。
+
+この段階ではアプリ本体はまだゲートウェイに接続しません。実デプロイと疎通を独立確認した後、別PRでアプリ連携を行います。
+
+---
+
 This repository contains the existing GitHub Pages app and a separate Netlify-only Gemini gateway. Netlify must publish only the tiny placeholder directory configured in `netlify.toml`; it must never publish the repository root or the existing app.
 
 ## Function contract
