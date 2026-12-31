@@ -21,7 +21,9 @@ async function authenticate() {
   return JSON.parse(response.body).token;
 }
 
-test.beforeEach(() => Object.assign(process.env, env));
+test.beforeEach(() => {
+  for (const [key, value] of Object.entries(env)) process.env[key] = value;
+});
 test.after(() => {
   for (const key of Object.keys(env)) {
     if (originalEnv[key] === undefined) delete process.env[key];
