@@ -98,25 +98,25 @@ export async function handler(event) {
     if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
     return { statusCode: 204, headers: cors, body: "" };
   }
-  if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed", ...cors });
+  if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed" }, cors);
   if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
   if (!configuredOrigin || !process.env.AI_TEAM_PASSPHRASE_SHA256 ||
       !process.env.AI_TEAM_TOKEN_SECRET || !process.env.GEMINI_API_KEY) {
-    return json(503, { error: "gateway_not_configured", ...cors });
+    return json(503, { error: "gateway_not_configured" }, cors);
   }
 
   const body = parseBody(event);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return json(400, { error: "invalid_json" , ...cors });
+    return json(400, { error: "invalid_json" }, cors);
   }
 
   if (body.action === "authenticate") {
     const clientKey = getClientKey(event);
-    if (isAuthThrottled(clientKey)) return json(429, { error: "too_many_attempts", ...cors });
+    if (isAuthThrottled(clientKey)) return json(429, { error: "too_many_attempts" }, cors);
     const supplied = typeof body.passphrase === "string" ? body.passphrase : "";
     if (supplied.length < 12 || supplied.length > 256) {
       recordAuthFailure(clientKey);
-      return json(401, { error: "authentication_failed", ...cors });
+      return json(401, { error: "authentication_failed" }, cors);
     }
     const digest = createHash("sha256").update(supplied, "utf8").digest("hex");
     if (!constantTimeHexEqual(digest, process.env.AI_TEAM_PASSPHRASE_SHA256)) {
@@ -127,16 +127,16 @@ export async function handler(event) {
     return json(200, { token: issueToken(process.env.AI_TEAM_TOKEN_SECRET) }, cors);
   }
 
-  if (body.action !== "generate") return json(400, { error: "unsupported_action", ...cors });
+  if (body.action !== "generate") return json(400, { error: "unsupported_action" }, cors);
   const authorization = event.headers?.authorization || event.headers?.Authorization || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!verifyToken(token, process.env.AI_TEAM_TOKEN_SECRET)) {
-    return json(401, { error: "authentication_required", ...cors });
+    return json(401, { error: "authentication_required" }, cors);
   }
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
-    return json(400, { error: "invalid_prompt", ...cors });
+    return json(400, { error: "invalid_prompt" }, cors);
   }
 
   const controller = new AbortController();
