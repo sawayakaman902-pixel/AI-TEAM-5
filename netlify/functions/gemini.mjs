@@ -107,14 +107,23 @@ function pruneExpiredEntries(map, windowMs, now = Date.now()) {
   }
 }
 
-function gatewayIsConfigured() {
-  return Boolean(
-    process.env.APP_ORIGIN &&
-    /^[a-f0-9]{64}$/i.test(process.env.AI_TEAM_PASSPHRASE_SHA256 || "") &&
-    typeof process.env.AI_TEAM_TOKEN_SECRET === "string" &&
-    process.env.AI_TEAM_TOKEN_SECRET.length >= 32 &&
-    process.env.GEMINI_API_KEY
-  );
+function appOriginConfigurationError(value) {
+  if (!value) return "missing_app_origin";
+  let parsed;
+  try { parsed = new URL(value); } catch { return "invalid_app_origin_url"; }
+  if (parsed.protocol !== "https:" || parsed.origin !== value || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+    return "app_origin_must_be_https_origin_without_path_or_trailing_slash";
+  }
+  return "";
+}
+
+function gatewayConfigurationError() {
+  const originError = appOriginConfigurationError(process.env.APP_ORIGIN);
+  if (originError) return originError;
+  if (!/^[a-f0-9]{64}$/i.test(process.env.AI_TEAM_PASSPHRASE_SHA256 || "")) return "invalid_passphrase_digest";
+  if (typeof process.env.AI_TEAM_TOKEN_SECRET !== "string" || process.env.AI_TEAM_TOKEN_SECRET.length < 32) return "token_secret_too_short";
+  if (!process.env.GEMINI_API_KEY) return "missing_gemini_api_key";
+  return "";
 }
 
 function parseBody(event) {
@@ -126,16 +135,16 @@ function parseBody(event) {
 
 export async function handler(event) {
   const cors = corsHeaders(event);
-  const configuredOrigin = process.env.APP_ORIGIN;
+  const configurationError = gatewayConfigurationError();
+  if (configurationError) {
+    return json(503, { error: "gateway_not_configured", reason: configurationError }, cors);
+  }
   if (event.httpMethod === "OPTIONS") {
     if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
     return { statusCode: 204, headers: cors, body: "" };
   }
   if (event.httpMethod !== "POST") return json(405, { error: "method_not_allowed" }, cors);
   if (!allowedOrigin(event)) return json(403, { error: "origin_not_allowed" });
-  if (!configuredOrigin || !gatewayIsConfigured()) {
-    return json(503, { error: "gateway_not_configured" }, cors);
-  }
 
   const body = parseBody(event);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
