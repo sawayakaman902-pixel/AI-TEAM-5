@@ -101,6 +101,22 @@ function recordGenerateRequest(key) {
   if (current) current.count += 1;
 }
 
+function pruneExpiredEntries(map, windowMs, now = Date.now()) {
+  for (const [key, value] of map) {
+    if (!value || now - value.startedAt >= windowMs) map.delete(key);
+  }
+}
+
+function gatewayIsConfigured() {
+  return Boolean(
+    process.env.APP_ORIGIN &&
+    /^[a-f0-9]{64}$/i.test(process.env.AI_TEAM_PASSPHRASE_SHA256 || "") &&
+    typeof process.env.AI_TEAM_TOKEN_SECRET === "string" &&
+    process.env.AI_TEAM_TOKEN_SECRET.length >= 32 &&
+    process.env.GEMINI_API_KEY
+  );
+}
+
 function parseBody(event) {
   if (!event.body || typeof event.body !== "string") return null;
   const raw = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
