@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { handler } from "../netlify/functions/gemini.mjs";
+
+const passphrase = "a-long-private-passphrase-for-tests";
+const env = {
+  APP_ORIGIN: "https://example.github.io",
+  AI_TEAM_PASSPHRASE_SHA256: createHash("sha256").update(passphrase).digest("hex"),
+  AI_TEAM_TOKEN_SECRET: "test-only-token-signing-secret-at-least-32-bytes",
+  GEMINI_API_KEY: "test-gemini-key"
+};
+const originalEnv = { ...process.env };
+const origin = { origin: env.APP_ORIGIN, "x-nf-client-connection-ip": "192.0.2.10" };
+function event(body, headers = origin, method = "POST") {
+  return { httpMethod: method, headers, body: JSON.stringify(body) };
+}
+async function authenticate() {
+  const response = await handler(event({ action: "authenticate", passphrase }));
+  assert.equal(response.statusCode, 200);
+  return JSON.parse(response.body).token;
+}
+
+test.beforeEach(() => Object.assign(process.env, env));
+test.after(() => {
+  for (const key of Object.keys(env)) {
+    if (originalEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = originalEnv[key];
+  }
+});
+
+test("rejects requests from an unapproved origin", async () => {
+  const response = await handler(event({ action: "authenticate", passphrase }, { origin: "https://evil.example" }));
+  assert.equal(response.statusCode, 403);
+});
+
+test("answers CORS preflight only for the configured origin", async () => {
+  const response = await handler(event(null, origin, "OPTIONS"));
+  assert.equal(response.statusCode, 204);
+  assert.equal(response.headers["Access-Control-Allow-Origin"], env.APP_ORIGIN);
+});
+
+test("rejects incorrect passphrases and throttles repeated attempts per instance", async () => {
+  for (let i = 0; i < 5; i++) {
+    const response = await handler(event({ action: "authenticate", passphrase: "wrong-passphrase" }, { ...origin, "x-nf-client-connection-ip": "192.0.2.11" }));
+    assert.equal(response.statusCode, 401);
+  }
+  const blocked = await handler(event({ action: "authenticate", passphrase }, { ...origin, "x-nf-client-connection-ip": "192.0.2.11" }));
+  assert.equal(blocked.statusCode, 429);
+});
+
+test("issues a signed token and requires it before generation", async () => {
+  const token = await authenticate();
+  const response = await handler(event({ action: "generate", prompt: "hello" }));
+  assert.equal(response.statusCode, 401);
+  assert.ok(token.length > 20);
+});
+
+test("rejects missing and oversized prompts", async () => {
+  const token = await authenticate();
+  const missing = await handler(event({ action: "generate", prompt: " " }, { ...origin, authorization: "Bearer " + token }));
+  assert.equal(missing.statusCode, 400);
+  const oversized = await handler(event({ action: "generate", prompt: "x".repeat(12001) }, { ...origin, authorization: "Bearer " + token }));
+  assert.equal(oversized.statusCode, 400);
+});
+
+test("forwards a bounded prompt with the server-side key and returns only the answer", async () => {
+  const token = await authenticate();
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (url, options) => {
+    captured = { url, options };
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "テスト回答" }] } }] }) };
+  };
+  try {
+    const response = await handler(event(
+      { action: "generate", prompt: "質問です" },
+      { ...origin, authorization: "Bearer " + token }
+    ));
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(JSON.parse(response.body), { answer: "テスト回答", model: "gemini-3.8-flash" });
+    assert.equal(captured.options.headers["x-goog-api-key"], env.GEMINI_API_KEY);
+    assert.equal(captured.options.method, "POST");
+    assert.equal(captured.url.includes(env.GEMINI_API_KEY), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("does not expose provider error details", async () => {
+  const token = await authenticate();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 400, text: async () => "secret diagnostic" });
+  try {
+    const response = await handler(event(
+      { action: "generate", prompt: "質問です" },
+      { ...origin, authorization: "Bearer " + token }
+    ));
+    assert.equal(response.statusCode, 502);
+    assert.equal(response.body.includes("secret diagnostic"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
