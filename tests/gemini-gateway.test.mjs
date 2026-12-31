@@ -21,7 +21,9 @@ async function authenticate() {
   return JSON.parse(response.body).token;
 }
 
-test.beforeEach(() => Object.assign(process.env, env));
+test.beforeEach(() => {
+  for (const [key, value] of Object.entries(env)) process.env[key] = value;
+});
 test.after(() => {
   for (const key of Object.keys(env)) {
     if (originalEnv[key] === undefined) delete process.env[key];
@@ -147,7 +149,7 @@ test("rejects request bodies above the configured byte limit", async () => {
 
 test("rejects APP_ORIGIN with a trailing slash using a diagnostic 503", async () => {
   process.env.APP_ORIGIN = "https://example.github.io/";
-  const response = await handler(event({ action: "authenticate", passphrase }, { origin: "https://example.github.io/" }));
+  const response = await handler(event({ action: "authenticate", passphrase }, { origin: "https://example.github.io" }));
   assert.equal(response.statusCode, 503);
   assert.deepEqual(JSON.parse(response.body), {
     error: "gateway_not_configured",
@@ -166,4 +168,36 @@ test("accepts a valid HTTPS origin without a trailing slash", async () => {
   process.env.APP_ORIGIN = "https://example.github.io";
   const response = await handler(event({ action: "authenticate", passphrase }));
   assert.equal(response.statusCode, 200);
+});
+
+
+test("completes allowed preflight even when another gateway setting is missing", async () => {
+  process.env.GEMINI_API_KEY = "";
+  const response = await handler(event(null, origin, "OPTIONS"));
+  assert.equal(response.statusCode, 204);
+  assert.equal(response.headers["Access-Control-Allow-Origin"], env.APP_ORIGIN);
+});
+
+test("returns a diagnostic configuration error to the allowed app origin", async () => {
+  process.env.GEMINI_API_KEY = "";
+  const response = await handler(event({ action: "authenticate", passphrase }, origin));
+  assert.equal(response.statusCode, 503);
+  assert.equal(JSON.parse(response.body).reason, "missing_gemini_api_key");
+  assert.equal(response.headers["Access-Control-Allow-Origin"], env.APP_ORIGIN);
+});
+
+test("does not disclose configuration details or reflect an unapproved origin", async () => {
+  process.env.GEMINI_API_KEY = "";
+  const unapproved = { ...origin, origin: "https://attacker.example" };
+  const response = await handler(event({ action: "authenticate", passphrase }, unapproved));
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(JSON.parse(response.body), { error: "gateway_not_configured" });
+  assert.equal(response.headers["Access-Control-Allow-Origin"], undefined);
+});
+
+test("allows preflight for canonical browser origin when APP_ORIGIN has a trailing slash", async () => {
+  process.env.APP_ORIGIN = "https://example.github.io/";
+  const response = await handler(event(null, origin, "OPTIONS"));
+  assert.equal(response.statusCode, 204);
+  assert.equal(response.headers["Access-Control-Allow-Origin"], env.APP_ORIGIN);
 });

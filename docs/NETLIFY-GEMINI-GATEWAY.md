@@ -4,7 +4,17 @@
 
 この手順では、既存のAI TEAM 5アプリ（GitHub Pages）を移動・変更せず、Gemini APIへの接続口だけをNetlifyに用意します。**Netlifyの公開フォルダーは必ず `netlify/empty`** にします。
 
-### 1. 秘密情報をスマホ内で作る
+### 1. Netlifyへリポジトリをインポートする
+
+1. GitHubリポジトリをNetlifyへインポートします。
+2. リポジトリのルートをBase directoryとして維持します。
+3. `netlify.toml` の設定を使い、Publish directoryが `netlify/empty`、Functions directoryが `netlify/functions` であることを確認します。
+4. Publish directoryを `.` やリポジトリ全体に変更しないでください。
+5. 公開フォルダーとFunctionsの設定を確認し、サイトを作成します。環境変数は次の手順で登録します。既存のGitHub PagesアプリのURLはそのまま使います。
+
+
+
+### 2. スマホで秘密情報を作る
 
 1. Chromeで [秘密情報ジェネレーター](https://github.com/sawayakaman902-pixel/AI-TEAM-5/blob/main/tools/netlify-secret-generator.html) を開きます。
 2. ファイルの「Raw」を開き、Chromeのダウンロード機能でHTMLファイルを保存します。
@@ -15,7 +25,8 @@
 
 このHTMLは端末内のWeb Crypto機能で生成し、通信やlocalStorage保存を行いません。オフラインでも動作します。暗号機能が使えない場合は、オンラインのハッシュ生成サイトへ代替入力せず、そこで中止してください。
 
-### 2. Netlifyに環境変数を登録する
+
+### 3. Netlifyに環境変数を登録する
 
 Netlifyで対象サイトを開き、サイト設定の環境変数（Environment variables）に次の4項目を登録します。値はGitHubやチャットに共有しません。
 
@@ -24,15 +35,9 @@ Netlifyで対象サイトを開き、サイト設定の環境変数（Environmen
 - `AI_TEAM_PASSPHRASE_SHA256`：ジェネレーターのハッシュ出力。
 - `AI_TEAM_TOKEN_SECRET`：ジェネレーターの秘密鍵出力。
 
-`APP_ORIGIN` が不正な場合、関数は403ではなく503で停止し、レスポンスの `reason` に設定理由を返します。秘密の値そのものはレスポンスに含めません。
+`APP_ORIGIN` が不正な場合、関数は503で停止します。設定理由は許可されたアプリOriginからのリクエストにだけ返し、第三者Originには詳細を返しません。秘密の値そのものはレスポンスに含めません。
 
-### 3. Netlifyの公開範囲を確認する
 
-1. GitHubリポジトリをNetlifyへインポートします。
-2. リポジトリのルートをBase directoryとして維持します。
-3. `netlify.toml` の設定を使い、Publish directoryが `netlify/empty`、Functions directoryが `netlify/functions` であることを確認します。
-4. Publish directoryを `.` やリポジトリ全体に変更しないでください。
-5. 環境変数を登録してデプロイします。既存のGitHub PagesアプリのURLはそのまま使います。
 
 ### 4. 実機・実デプロイ確認
 
