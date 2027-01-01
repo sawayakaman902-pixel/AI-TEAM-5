@@ -11,15 +11,13 @@ assert.notEqual(start, -1, "diagnostic function exists");
 assert.notEqual(end, -1, "diagnostic function boundary exists");
 const diagnosticSource = html.slice(start, end);
 
-const draftConstSource = html.slice(html.indexOf("const DRAFT_EXCLUDED_IDS="), html.indexOf(";", html.indexOf("const DRAFT_EXCLUDED_IDS=")) + 1);
 const draftFunctionStart = html.indexOf("function sanitizeDraftFields");
 const draftFunctionEnd = html.indexOf("function restoreDraftFields", draftFunctionStart);
 const validatorStart = html.indexOf("function sanitizeMemberRecord");
 const snapshotStart = html.indexOf("function sanitizeProjectSnapshot", validatorStart);
 const validatorEnd = html.indexOf("\nfunction ", snapshotStart + 20);
 assert.notEqual(validatorEnd, -1, "snapshot validator boundary exists");
-const validationSource = draftConstSource + "\n" +
-  html.slice(validatorStart, validatorEnd) + "\n" +
+const validationSource = html.slice(validatorStart, validatorEnd) + "\n" +
   html.slice(draftFunctionStart, draftFunctionEnd);
 
 function executeDiagnostic(storage, sanitize) {
@@ -152,8 +150,8 @@ test("protected recovery export runs read-only, preserves valid records, and red
 });
 
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v61/);
-  assert.doesNotMatch(sw, /ai-team-5-v60/);
+  assert.match(sw, /ai-team-5-v62/);
+  assert.doesNotMatch(sw, /ai-team-5-v61/);
 });
 
 test("diagnostic uses the real snapshot validator for malformed records", () => {
