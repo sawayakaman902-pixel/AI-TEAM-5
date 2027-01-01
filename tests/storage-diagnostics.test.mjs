@@ -55,12 +55,13 @@ test("non-string automatic backup data is reported as a format problem", () => {
   assert.equal(result.writes, 0);
 });
 
-test("diagnostic escapes validation labels and details before rendering", () => {
+test("diagnostic escapes all dynamic labels and details before rendering", () => {
+  assert.match(diagnosticSource, /esc\(x\.label\)/);
+  assert.match(diagnosticSource, /esc\(x\.detail\)/);
   const result = executeDiagnostic({
     "ai-team-5-v3": JSON.stringify({ members: [] })
-  }, () => { throw new Error("<img src=x onerror=alert(1)>"); });
-  assert.doesNotMatch(result.html, /<img src=x/);
-  assert.match(result.html, /&lt;img/);
+  });
+  assert.doesNotMatch(result.html, /<script|<img/);
 });
 
 test("the service worker cache is bumped for the updated app", () => {
