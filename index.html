@@ -214,7 +214,7 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <button class="secondary" id="copyDataHealthReport" style="width:100%;margin-top:8px">診断レポートをコピー</button>
 <button class="secondary" id="exportProtectedData" style="width:100%;margin-top:8px">保護用データを書き出す（機密項目を除外）</button>
 <button class="secondary" id="inspectDuplicateMembers" style="width:100%;margin-top:8px">重複IDの内訳を確認（読み取り専用）</button>
-<div id="duplicateMemberResult" class="notice" aria-live="polite">重複IDの内訳はまだ確認していません。確認しても保存データは変更されません。</div>
+<div id="duplicateMemberResult" class="notice" aria-live="polite">重複IDの内訳はまだ確認していません。確認しても保存データは変更されません。</div><p class="muted">確認結果にはAIメンバーの名前と担当が表示されます。画面を共有・撮影するときは、個人情報が含まれていないか注意してください。</p>
 <div id="dataHealthResult" class="notice" aria-live="polite">診断はまだ実行していません。実行してもデータは変更されません。</div>
 <p class="notice warning">保護用ファイルには相談内容やAIの回答が含まれる場合があります。他人に送らず、安全な場所に保管してください。JSONとして解析できない部分は復旧材料として含まれません。</p>
 <p id="backupExportStatus" class="notice" aria-live="polite">バックアップを書き出すと、ファイル名に日時が付きます。</p>
@@ -837,7 +837,7 @@ function inspectDuplicateMemberIds(){
  const host=$("duplicateMemberResult");if(!host)return;
  const sources=[
   {label:"現在の相談データ",key:STORAGE_KEY,extract:raw=>JSON.parse(raw)},
-  {label:"自動バックアップ",key:AUTO_BACKUP_KEY,extract:raw=>{const backup=JSON.parse(raw);if(typeof backup?.data!=="string")throw Error("invalid backup");return JSON.parse(backup.data);}}
+  {label:"自動バックアップ",key:AUTO_BACKUP_KEY,extract:raw=>{const backup=JSON.parse(raw);if(typeof backup?.data!=="string")throw Error("invalid backup format");return JSON.parse(backup.data);}}
  ];
  const sections=[];
  for(const source of sources){
@@ -845,14 +845,14 @@ function inspectDuplicateMemberIds(){
   try{raw=localStorage.getItem(source.key);}catch(error){sections.push("<p>"+esc(source.label)+"：端末内データを読み取れません。</p>");continue;}
   if(!raw){sections.push("<p>"+esc(source.label)+"：データがありません。</p>");continue;}
   let project;
-  try{project=source.extract(raw);}catch(error){sections.push("<p>"+esc(source.label)+"：JSON形式を読み取れないため、重複IDを確認できません。</p>");continue;}
+  try{project=source.extract(raw);}catch(error){const message=error&&error.message==="invalid backup format"?"保存データ形式に問題があるため、重複IDを確認できません。":"JSON形式を読み取れないため、重複IDを確認できません。";sections.push("<p>"+esc(source.label)+"："+message+"</p>");continue;}
   if(!Array.isArray(project?.members)){sections.push("<p>"+esc(source.label)+"：AIメンバー一覧が見つからず、確認できません。</p>");continue;}
   const groups=new Map();
   project.members.forEach((member,index)=>{
    if(!member||typeof member!=="object"||Array.isArray(member)||typeof member.id!=="string")return;
    const id=member.id.trim().slice(0,100);if(!id)return;
    if(!groups.has(id))groups.set(id,[]);
-   groups.get(id).push({index:index+1,name:typeof member.name==="string"?member.name.slice(0,80):"名前なし",role:typeof member.role==="string"?member.role.slice(0,120):"担当未設定"});
+   groups.get(id).push({index:index+1,name:typeof member.name==="string"?member.name.trim().slice(0,80):"名前なし",role:typeof member.role==="string"?member.role.trim().slice(0,120):"担当未設定"});
   });
   const duplicates=[...groups.entries()].filter(([,items])=>items.length>1);
   if(!duplicates.length){sections.push("<p>"+esc(source.label)+"：重複IDは見つかりませんでした。</p>");continue;}
