@@ -15,6 +15,8 @@ function executeDiagnostic(storage, sanitize = value => value) {
   const host = { innerHTML: "" };
   let writes = 0;
   const context = {
+    STORAGE_KEY: "ai-team-5-v3",
+    AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
     localStorage: {
       getItem: key => Object.hasOwn(storage, key) ? storage[key] : null,
       setItem: () => { writes++; throw new Error("write attempted"); },
@@ -48,6 +50,7 @@ test("diagnostic executes full snapshot validation without exposing private cont
 
 test("non-string automatic backup data is reported as a format problem", () => {
   const result = executeDiagnostic({
+    "ai-team-5-v3": JSON.stringify({ members: [] }),
     "ai-team-5-auto-backup-v1": JSON.stringify({ createdAt: "2026-12-24T05:22:41.000Z", data: { members: [] } })
   });
   assert.match(result.report, /バックアップの保存データ形式に問題があります/);
