@@ -67,7 +67,77 @@ test("diagnostic escapes all dynamic labels and details before rendering", () =>
   assert.doesNotMatch(result.html, /<script|<img/);
 });
 
+test("protected recovery export runs read-only, preserves valid records, and redacts secrets", () => {
+  const start = html.indexOf('$("exportProtectedData").onclick=');
+  const end = html.indexOf('$("exportData").onclick=', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const handler = html.slice(start, end);
+  let downloaded = "";
+  let writes = 0;
+  const button = { onclick: null };
+  const context = {
+    STORAGE_KEY: "ai-team-5-v3",
+    AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
+    localStorage: {
+      getItem: key => ({
+        "ai-team-5-v3": JSON.stringify({
+          question: "相談",
+          geminiApiKey: "DO_NOT_EXPORT_TOP_LEVEL",
+          password: "DO_NOT_EXPORT_PASSWORD",
+          passwd: "DO_NOT_EXPORT_PASSWD",
+          credential: "DO_NOT_EXPORT_CREDENTIAL",
+          auth: "DO_NOT_EXPORT_AUTH",
+          privateKey: "DO_NOT_EXPORT_PRIVATE_KEY",
+          bearer: "DO_NOT_EXPORT_BEARER",
+          key: "DO_NOT_EXPORT_KEY",
+          groq_key: "DO_NOT_EXPORT_GROQ_KEY",
+          members: [{ id: "m1", name: "Gemini", answer: "回答" }]
+        }),
+        "ai-team-5-auto-backup-v1": JSON.stringify({
+          data: JSON.stringify({
+            members: [{ id: "m1", name: "Gemini" }],
+            geminiApiKey: "DO_NOT_EXPORT_STRINGIFIED_API_KEY",
+            nested: JSON.stringify({ password: "DO_NOT_EXPORT_NESTED_PASSWORD", privateKey: "DO_NOT_EXPORT_NESTED_PRIVATE_KEY" }),
+            groq_key: "DO_NOT_EXPORT_STRINGIFIED_GROQ_KEY",
+            key: "DO_NOT_EXPORT_STRINGIFIED_KEY"
+          })
+        }),
+        "ai-team-5-project-history-v1": "not-json"
+      })[key] ?? null,
+      setItem: () => { writes++; },
+      removeItem: () => { writes++; }
+    },
+    $: id => id === "exportProtectedData" ? button : null,
+    Blob: class { constructor(parts) { this.text = parts.join(""); } },
+    URL: { createObjectURL: blob => { downloaded = blob.text; return "blob:test"; }, revokeObjectURL: () => {} },
+    document: { createElement: () => ({ click() {}, remove() {}, set href(v) {}, set download(v) {} }), body: { appendChild() {} } },
+    setTimeout: () => {},
+    Date,
+    JSON
+  };
+  vm.runInNewContext(handler, context);
+  button.onclick();
+  const payload = JSON.parse(downloaded);
+  assert.equal(payload.format, "AI-TEAM-5-protected-recovery");
+  assert.equal(payload.records["ai-team-5-v3"].data.members[0].answer, "回答");
+  assert.equal(payload.records["ai-team-5-v3"].data.geminiApiKey, undefined);
+  assert.equal(payload.records["ai-team-5-project-history-v1"].format, "unreadable-json");
+  for (const marker of [
+    "DO_NOT_EXPORT_TOP_LEVEL", "DO_NOT_EXPORT_PASSWORD", "DO_NOT_EXPORT_PASSWD",
+    "DO_NOT_EXPORT_CREDENTIAL", "DO_NOT_EXPORT_AUTH", "DO_NOT_EXPORT_PRIVATE_KEY",
+    "DO_NOT_EXPORT_BEARER", "DO_NOT_EXPORT_KEY", "DO_NOT_EXPORT_GROQ_KEY",
+    "DO_NOT_EXPORT_STRINGIFIED_API_KEY", "DO_NOT_EXPORT_NESTED_PASSWORD",
+    "DO_NOT_EXPORT_NESTED_PRIVATE_KEY", "DO_NOT_EXPORT_STRINGIFIED_GROQ_KEY",
+    "DO_NOT_EXPORT_STRINGIFIED_KEY"
+  ]) assert.equal(downloaded.includes(marker), false, marker + " leaked");
+  assert.equal(payload.records["ai-team-5-auto-backup-v1"].data.data.members[0].id, "m1");
+  assert.equal(writes, 0);
+  assert.match(html, /保護用データを書き出す/);
+  assert.match(downloaded, /他人に送らず安全に保管/);
+});
+
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v58/);
-  assert.doesNotMatch(sw, /ai-team-5-v57/);
+  assert.match(sw, /ai-team-5-v60/);
+  assert.doesNotMatch(sw, /ai-team-5-v59/);
 });
