@@ -67,16 +67,44 @@ test("diagnostic escapes all dynamic labels and details before rendering", () =>
   assert.doesNotMatch(result.html, /<script|<img/);
 });
 
-test("protected recovery export is read-only, redacts secret-like fields, and retains valid records", () => {
+test("protected recovery export runs read-only, preserves valid records, and redacts secrets", () => {
   const start = html.indexOf('$("exportProtectedData").onclick=');
   const end = html.indexOf('$("exportData").onclick=', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const handler = html.slice(start, end);
-  assert.match(handler, /localStorage\.getItem/);
-  assert.doesNotMatch(handler, /localStorage\.(setItem|removeItem)/);
-  assert.match(handler, /api.?key|secret|token|passphrase|authorization/i);
-  assert.match(handler, /AI-TEAM-5-protected-recovery/);
+  let downloaded = "";
+  let writes = 0;
+  const button = { onclick: null };
+  const context = {
+    STORAGE_KEY: "ai-team-5-v3",
+    AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
+    localStorage: {
+      getItem: key => ({
+        "ai-team-5-v3": JSON.stringify({ question: "相談", geminiApiKey: "DO_NOT_EXPORT", members: [{ id: "m1", name: "Gemini", answer: "回答" }] }),
+        "ai-team-5-auto-backup-v1": JSON.stringify({ data: JSON.stringify({ members: [{ id: "m1", name: "Gemini" }] }) }),
+        "ai-team-5-project-history-v1": "not-json"
+      })[key] ?? null,
+      setItem: () => { writes++; },
+      removeItem: () => { writes++; }
+    },
+    $: id => id === "exportProtectedData" ? button : null,
+    Blob: class { constructor(parts) { this.text = parts.join(""); } },
+    URL: { createObjectURL: blob => { downloaded = blob.text; return "blob:test"; }, revokeObjectURL: () => {} },
+    document: { createElement: () => ({ click() {}, remove() {}, set href(v) {}, set download(v) {} }), body: { appendChild() {} } },
+    setTimeout: () => {},
+    Date,
+    JSON
+  };
+  vm.runInNewContext(handler, context);
+  button.onclick();
+  const payload = JSON.parse(downloaded);
+  assert.equal(payload.format, "AI-TEAM-5-protected-recovery");
+  assert.equal(payload.records["ai-team-5-v3"].data.members[0].answer, "回答");
+  assert.equal(payload.records["ai-team-5-v3"].data.geminiApiKey, undefined);
+  assert.equal(payload.records["ai-team-5-project-history-v1"].format, "unreadable-json");
+  assert.doesNotMatch(downloaded, /DO_NOT_EXPORT/);
+  assert.equal(writes, 0);
   assert.match(html, /保護用データを書き出す/);
 });
 
