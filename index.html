@@ -212,8 +212,9 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <p id="storageStatus" class="notice">端末の保存領域を確認しています…</p>
 <button class="secondary" id="checkDataHealth" style="width:100%;margin-top:8px">保存データの健康診断（読み取り専用）</button>
 <button class="secondary" id="copyDataHealthReport" style="width:100%;margin-top:8px">診断レポートをコピー</button>
-<button class="secondary" id="exportProtectedData" style="width:100%;margin-top:8px">保護用データを書き出す（未加工・機密項目除外）</button>
+<button class="secondary" id="exportProtectedData" style="width:100%;margin-top:8px">保護用データを書き出す（機密項目を除外）</button>
 <div id="dataHealthResult" class="notice" aria-live="polite">診断はまだ実行していません。実行してもデータは変更されません。</div>
+<p class="notice warning">保護用ファイルには相談内容やAIの回答が含まれる場合があります。他人に送らず、安全な場所に保管してください。JSONとして解析できない部分は復旧材料として含まれません。</p>
 <p id="backupExportStatus" class="notice" aria-live="polite">バックアップを書き出すと、ファイル名に日時が付きます。</p>
 <input id="fileInput" type="file" accept="application/json" hidden>
 <p class="muted">更新前のデータを端末内に自動バックアップします。さらに大切な相談は、定期的にJSONファイルを端末外にも保存してください。ブラウザのデータ削除や端末故障までは防げません。</p>
@@ -777,13 +778,30 @@ $("copyProjectSummary").onclick=()=>{storeActive();save();const members=state.me
 $("exportProtectedData").onclick=()=>{
  try{
   const keys=[STORAGE_KEY,AUTO_BACKUP_KEY,"ai-team-5-v2","aiteam5","ai-team-5-project-history-v1","ai-team-5-history-quarantine-v1","ai-team-5-member-evaluations-v1","ai-team-5-deleted-members-v1"];
-  const redact=(value)=>{
-   if(Array.isArray(value))return value.map(redact);
+  const OMIT=Symbol("omit-secret-or-unreadable-json");
+  const isSecretName=(name)=>{
+   const normalized=String(name).replace(/[^a-z0-9]/gi,"").toLowerCase();
+   return /apikey|secret|token|passphrase|authorization|password|passwd|credential|auth|privatekey|bearer/.test(normalized)
+    ||normalized==="key"||normalized.endsWith("key");
+  };
+  const redact=(value,depth=0)=>{
+   if(depth>40)return OMIT;
+   if(typeof value==="string"){
+    const trimmed=value.trim();
+    if(trimmed.startsWith("{")||trimmed.startsWith("[")){
+     try{return redact(JSON.parse(trimmed),depth+1);}catch(error){return OMIT;}
+    }
+    return value;
+   }
+   if(Array.isArray(value)){
+    return value.map(item=>redact(item,depth+1)).filter(item=>item!==OMIT);
+   }
    if(value&&typeof value==="object"){
     const out={};
     for(const [key,item] of Object.entries(value)){
-     if(/api.?key|secret|token|passphrase|authorization/i.test(key))continue;
-     out[key]=redact(item);
+     if(isSecretName(key))continue;
+     const clean=redact(item,depth+1);
+     if(clean!==OMIT)out[key]=clean;
     }
     return out;
    }
@@ -793,16 +811,20 @@ $("exportProtectedData").onclick=()=>{
   for(const key of keys){
    const raw=localStorage.getItem(key);
    if(raw===null){records[key]={present:false};continue;}
-   try{records[key]={present:true,format:"json",data:redact(JSON.parse(raw))};}
-   catch(error){records[key]={present:true,format:"unreadable-json",note:"元データはJSONとして解析できません。安全のため内容はファイルに含めていません。"};}
+   try{
+    const clean=redact(JSON.parse(raw));
+    records[key]=clean===OMIT
+     ?{present:true,format:"unreadable-json",note:"安全のため解析できない内容は含めていません。"}
+     :{present:true,format:"json",data:clean};
+   }catch(error){records[key]={present:true,format:"unreadable-json",note:"元データはJSONとして解析できません。安全のため内容はファイルに含めていません。"};}
   }
   const exportedAt=new Date();
-  const payload={format:"AI-TEAM-5-protected-recovery",version:1,exportedAt:exportedAt.toISOString(),note:"読み取り専用の保護用コピーです。APIキー・secret・token・passphrase等の名前を持つ項目は除外しています。JSONとして解析できない値の本文は含めていません。復元前に内容を確認してください。",records};
+  const payload={format:"AI-TEAM-5-protected-recovery",version:1,exportedAt:exportedAt.toISOString(),note:"読み取り専用の保護用コピーです。機密情報に該当する項目名と、文字列化JSON内の機密項目を除外しています。JSONとして解析できない値の本文は含めていません。相談内容・回答が含まれるため、他人に送らず安全に保管してください。復元前に内容を確認してください。",records};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="AI-TEAM-5-protected-recovery-"+exportedAt.toISOString().replace(/[:.]/g,"-")+".json";
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
-  const status=$("backupExportStatus");if(status)status.textContent="✓ 保護用データを書き出しました。元データは変更していません。";
+  const status=$("backupExportStatus");if(status)status.textContent="✓ 保護用データを書き出しました。元データは変更していません。ファイルには相談内容が含まれる場合があるため、他人に送らないでください。";
  }catch(error){
   const status=$("backupExportStatus");if(status)status.textContent="⚠ 保護用データを書き出せませんでした。保存領域への読み取り権限を確認してください。";
  }
