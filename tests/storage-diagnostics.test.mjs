@@ -150,8 +150,8 @@ test("protected recovery export runs read-only, preserves valid records, and red
 });
 
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v62/);
-  assert.doesNotMatch(sw, /ai-team-5-v61/);
+  assert.match(sw, /ai-team-5-v63/);
+  assert.doesNotMatch(sw, /ai-team-5-v62/);
 });
 
 test("diagnostic uses the real snapshot validator for malformed records", () => {
@@ -202,4 +202,60 @@ test("diagnostic keeps unknown exception details and dynamic labels hidden", () 
   assert.doesNotMatch(dynamic.report + dynamic.html, /PRIVATE_SECRET_FIELD|PRIVATE_SECRET/);
   assert.equal(result.writes, 0);
   assert.equal(dynamic.writes, 0);
+});
+
+
+test("duplicate member inspector reports local metadata only and never mutates storage", () => {
+  const start = html.indexOf("function inspectDuplicateMemberIds()");
+  const end = html.indexOf('$(\"inspectDuplicateMembers\").onclick', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const source = html.slice(start, end);
+  const storage = {
+    "ai-team-5-v3": JSON.stringify({ members: [
+      { id: "same-id", name: "Gemini", role: "調査", answer: "PRIVATE_ANSWER_INSPECTOR" },
+      { id: "same-id", name: "Muse", role: "検証", prompt: "PRIVATE_PROMPT_INSPECTOR" }
+    ] }),
+    "ai-team-5-auto-backup-v1": JSON.stringify({ data: JSON.stringify({ members: [
+      { id: "backup-id", name: "Claude" },
+      { id: "backup-id", name: "Perplexity" }
+    ] }) })
+  };
+  let writes = 0;
+  const host = { innerHTML: "" };
+  const context = {
+    STORAGE_KEY: "ai-team-5-v3",
+    AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
+    localStorage: {
+      getItem: key => storage[key] ?? null,
+      setItem: () => { writes++; },
+      removeItem: () => { writes++; }
+    },
+    $: id => id === "duplicateMemberResult" ? host : null,
+    esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
+  };
+  vm.runInNewContext(source + "; inspectDuplicateMemberIds();", context);
+  assert.match(host.innerHTML, /重複ID：same-id/);
+  assert.match(host.innerHTML, /Gemini/);
+  assert.match(host.innerHTML, /Muse/);
+  assert.match(host.innerHTML, /重複ID：backup-id/);
+  assert.doesNotMatch(host.innerHTML, /PRIVATE_ANSWER_INSPECTOR|PRIVATE_PROMPT_INSPECTOR/);
+  assert.equal(writes, 0);
+});
+
+test("duplicate member inspector safely handles malformed JSON and escapes local labels", () => {
+  const start = html.indexOf("function inspectDuplicateMemberIds()");
+  const end = html.indexOf('$(\"inspectDuplicateMembers\").onclick', start);
+  const source = html.slice(start, end);
+  const host = { innerHTML: "" };
+  const context = {
+    STORAGE_KEY: "ai-team-5-v3",
+    AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
+    localStorage: { getItem: key => key === "ai-team-5-v3" ? "not-json" : null },
+    $: id => id === "duplicateMemberResult" ? host : null,
+    esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
+  };
+  vm.runInNewContext(source + "; inspectDuplicateMemberIds();", context);
+  assert.match(host.innerHTML, /JSON形式を読み取れない/);
+  assert.equal((host.innerHTML.match(/<script/gi) || []).length, 0);
 });
