@@ -191,20 +191,17 @@ test("draft fields are normalized by the real sanitizer and are not advertised a
   assert.equal(result.writes, 0);
 });
 
-test("unknown invalid labels cannot be turned into dynamic diagnostic categories", () => {
-  const result = executeDiagnostic(
-    { "ai-team-5-v3": JSON.stringify({ members: [{ id: "m1", name: "Gemini" }] }) },
-    () => { throw new Error("invalid PRIVATE_SECRET_FIELD"); }
-  );
-  assert.match(result.report, /内容は非表示/);
-  assert.doesNotMatch(result.report + result.html, /PRIVATE_SECRET_FIELD|PRIVATE_SECRET/);
-  assert.equal(result.writes, 0);
-});
-
-test("diagnostic keeps unknown exception details hidden", () => {
+test("diagnostic keeps unknown exception details and dynamic labels hidden", () => {
   const project = JSON.stringify({ members: [{ id: "m1", name: "Gemini" }] });
   const result = executeDiagnostic({ "ai-team-5-v3": project }, () => { throw new Error("PRIVATE_INTERNAL_ERROR"); });
   assert.match(result.report, /内容は非表示/);
   assert.doesNotMatch(result.report + result.html, /PRIVATE_INTERNAL_ERROR/);
+  const dynamic = executeDiagnostic(
+    { "ai-team-5-v3": project },
+    () => { throw new Error("invalid PRIVATE_SECRET_FIELD"); }
+  );
+  assert.match(dynamic.report, /内容は非表示/);
+  assert.doesNotMatch(dynamic.report + dynamic.html, /PRIVATE_SECRET_FIELD|PRIVATE_SECRET/);
   assert.equal(result.writes, 0);
+  assert.equal(dynamic.writes, 0);
 });
