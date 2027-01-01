@@ -243,19 +243,29 @@ test("duplicate member inspector reports local metadata only and never mutates s
   assert.equal(writes, 0);
 });
 
-test("duplicate member inspector safely handles malformed JSON and escapes local labels", () => {
+test("duplicate member inspector distinguishes invalid backup data and safely escapes actual HTML labels", () => {
   const start = html.indexOf("function inspectDuplicateMemberIds()");
   const end = html.indexOf('$(\"inspectDuplicateMembers\").onclick', start);
   const source = html.slice(start, end);
   const host = { innerHTML: "" };
+  const storage = {
+    "ai-team-5-v3": JSON.stringify({ members: [
+      { id: "x", name: "<img src=x onerror=alert(1)>", role: "  <script>alert(2)</script>  " },
+      { id: "x", name: "  Muse  ", role: "  検証  " }
+    ] }),
+    "ai-team-5-auto-backup-v1": JSON.stringify({ data: { members: [] } })
+  };
   const context = {
     STORAGE_KEY: "ai-team-5-v3",
     AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
-    localStorage: { getItem: key => key === "ai-team-5-v3" ? "not-json" : null },
+    localStorage: { getItem: key => storage[key] ?? null },
     $: id => id === "duplicateMemberResult" ? host : null,
     esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
   };
   vm.runInNewContext(source + "; inspectDuplicateMemberIds();", context);
-  assert.match(host.innerHTML, /JSON形式を読み取れない/);
-  assert.equal((host.innerHTML.match(/<script/gi) || []).length, 0);
+  assert.match(host.innerHTML, /保存データ形式に問題/);
+  assert.match(host.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(host.innerHTML, /&lt;script&gt;alert\(2\)&lt;\/script&gt;/);
+  assert.match(host.innerHTML, /<li>一覧の2番目： Muse（検証）<\/li>/);
+  assert.doesNotMatch(host.innerHTML, /<img|<script/i);
 });
