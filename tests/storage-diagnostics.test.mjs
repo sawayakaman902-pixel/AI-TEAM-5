@@ -11,10 +11,20 @@ assert.notEqual(start, -1, "diagnostic function exists");
 assert.notEqual(end, -1, "diagnostic function boundary exists");
 const diagnosticSource = html.slice(start, end);
 
-function executeDiagnostic(storage, sanitize = value => value) {
+const draftFunctionStart = html.indexOf("function sanitizeDraftFields");
+const draftFunctionEnd = html.indexOf("function restoreDraftFields", draftFunctionStart);
+const validatorStart = html.indexOf("function sanitizeMemberRecord");
+const snapshotStart = html.indexOf("function sanitizeProjectSnapshot", validatorStart);
+const validatorEnd = html.indexOf("\nfunction ", snapshotStart + 20);
+assert.notEqual(validatorEnd, -1, "snapshot validator boundary exists");
+const validationSource = html.slice(validatorStart, validatorEnd) + "\n" +
+  html.slice(draftFunctionStart, draftFunctionEnd);
+
+function executeDiagnostic(storage, sanitize) {
   const host = { innerHTML: "" };
   let writes = 0;
   const context = {
+    CURRENT_SCHEMA_VERSION: 4,
     STORAGE_KEY: "ai-team-5-v3",
     AUTO_BACKUP_KEY: "ai-team-5-auto-backup-v1",
     localStorage: {
@@ -22,11 +32,13 @@ function executeDiagnostic(storage, sanitize = value => value) {
       setItem: () => { writes++; throw new Error("write attempted"); },
       removeItem: () => { writes++; throw new Error("delete attempted"); }
     },
-    sanitizeProjectSnapshot: sanitize,
     $: id => id === "dataHealthResult" ? host : null,
+    isDraftField: () => false,
     esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
   };
-  const report = vm.runInNewContext(diagnosticSource + "; runDataHealthCheck(); lastDataHealthReport;", context);
+  const source = (sanitize ? "" : validationSource + "\n") + diagnosticSource + "; runDataHealthCheck(); lastDataHealthReport;";
+  if (sanitize) context.sanitizeProjectSnapshot = sanitize;
+  const report = vm.runInNewContext(source, context);
   return { report, html: host.innerHTML, writes };
 }
 
@@ -138,6 +150,56 @@ test("protected recovery export runs read-only, preserves valid records, and red
 });
 
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v60/);
-  assert.doesNotMatch(sw, /ai-team-5-v59/);
+  assert.match(sw, /ai-team-5-v62/);
+  assert.doesNotMatch(sw, /ai-team-5-v61/);
+});
+
+test("diagnostic uses the real snapshot validator for malformed records", () => {
+  const duplicate = executeDiagnostic({
+    "ai-team-5-v3": JSON.stringify({
+      members: [
+        { id: "same", name: "Gemini", answer: "PRIVATE_ANSWER_MARKER" },
+        { id: "same", name: "Muse", answer: "PRIVATE_SECOND_ANSWER_MARKER" }
+      ]
+    })
+  });
+  assert.match(duplicate.report, /AIメンバーのID重複/);
+  assert.doesNotMatch(duplicate.report + duplicate.html, /PRIVATE_ANSWER_MARKER|PRIVATE_SECOND_ANSWER_MARKER/);
+  assert.equal(duplicate.writes, 0);
+
+  const malformedRoom = executeDiagnostic({
+    "ai-team-5-v3": JSON.stringify({
+      members: [{ id: "m1", name: "Gemini" }],
+      roomMessages: [null]
+    })
+  });
+  assert.match(malformedRoom.report, /共有ルーム投稿の保存形式/);
+  assert.equal(malformedRoom.writes, 0);
+});
+
+test("draft fields are normalized by the real sanitizer and are not advertised as a diagnostic failure category", () => {
+  const result = executeDiagnostic({
+    "ai-team-5-v3": JSON.stringify({
+      members: [{ id: "m1", name: "Gemini" }],
+      formDrafts: "malformed draft payload"
+    })
+  });
+  assert.match(result.report, /現在の相談データ.*詳細検証OK/);
+  assert.doesNotMatch(result.report, /入力下書きの保存形式/);
+  assert.equal(result.writes, 0);
+});
+
+test("diagnostic keeps unknown exception details and dynamic labels hidden", () => {
+  const project = JSON.stringify({ members: [{ id: "m1", name: "Gemini" }] });
+  const result = executeDiagnostic({ "ai-team-5-v3": project }, () => { throw new Error("PRIVATE_INTERNAL_ERROR"); });
+  assert.match(result.report, /内容は非表示/);
+  assert.doesNotMatch(result.report + result.html, /PRIVATE_INTERNAL_ERROR/);
+  const dynamic = executeDiagnostic(
+    { "ai-team-5-v3": project },
+    () => { throw new Error("invalid PRIVATE_SECRET_FIELD"); }
+  );
+  assert.match(dynamic.report, /内容は非表示/);
+  assert.doesNotMatch(dynamic.report + dynamic.html, /PRIVATE_SECRET_FIELD|PRIVATE_SECRET/);
+  assert.equal(result.writes, 0);
+  assert.equal(dynamic.writes, 0);
 });

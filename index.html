@@ -839,7 +839,27 @@ function runDataHealthCheck(){
   const message=error&&typeof error.message==="string"?error.message:"";
   if(message==="future project schema"||message==="future backup")return"このアプリより新しい保存形式です。新しいアプリ版が必要です";
   if(message==="invalid project")return"相談データの基本形式に問題があります";
-  if(/^invalid [a-zA-Z0-9 _-]{1,60}$/.test(message))return"詳細検証で問題を検出："+message.replace(/^invalid /,"")+"項目";
+  // Only exact, fixed error messages may produce a category. Never derive labels from exception text.
+  const safeReasons={
+   "duplicate member":"AIメンバーのID重複",
+   "invalid member":"AIメンバーの保存形式",
+   "invalid room message":"共有ルーム投稿の保存形式",
+   "invalid memory item":"共有メモリーの保存形式",
+   "invalid decision":"採用意見の保存形式",
+   "invalid decisions":"採用意見一覧の保存形式",
+   "invalid room messages":"共有ルーム投稿一覧の保存形式",
+   "invalid memory items":"共有メモリー一覧の保存形式",
+   "invalid memory setting":"共有メモリー設定の保存形式",
+   "invalid tags":"タグの保存形式",
+   "invalid history id":"相談履歴IDの保存形式",
+   "invalid question":"相談テーマの保存形式",
+   "invalid sharedPrompt":"共通質問文の保存形式",
+   "invalid reviewPrompt":"相互検証文の保存形式",
+   "invalid finalPrompt":"最終指示文の保存形式",
+   "invalid reviewResult":"検証結果の保存形式",
+   "invalid finalAnswer":"最終回答の保存形式"
+  };
+  if(Object.prototype.hasOwnProperty.call(safeReasons,message))return"詳細検証で問題を検出："+safeReasons[message];
   if(error instanceof SyntaxError)return"JSON形式を読み取れません";
   return"詳細検証で問題を検出しました（内容は非表示）";
  };
