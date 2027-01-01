@@ -786,7 +786,7 @@ function runDataHealthCheck(){
   if(error instanceof SyntaxError)return"JSON形式を読み取れません";
   return"詳細検証で問題を検出しました（内容は非表示）";
  };
- const inspectProjectData=(raw,label)=>{
+ const inspectProjectData=raw=>{
   if(!raw)return{ok:false,detail:"保存データが見つかりません"};
   let parsed;
   try{parsed=JSON.parse(raw);}catch(error){return{ok:false,detail:"JSON形式を読み取れません"};}
@@ -797,14 +797,14 @@ function runDataHealthCheck(){
  };
  check("現在の相談データ",()=>{
   const raw=localStorage.getItem(STORAGE_KEY);
-  return inspectProjectData(raw,"現在の相談データ");
+  return inspectProjectData(raw);
  });
  check("自動バックアップ",()=>{
   const raw=localStorage.getItem(AUTO_BACKUP_KEY);if(!raw)return{ok:false,detail:"自動バックアップはまだありません"};
   let backup;
   try{backup=JSON.parse(raw);}catch(error){return{ok:false,detail:"バックアップのJSON形式を読み取れません"};}
-  const data=typeof backup?.data==="string"?backup.data:null;
-  const result=inspectProjectData(data,"自動バックアップ");
+  if(typeof backup?.data!=="string")return{ok:false,detail:"バックアップの保存データ形式に問題があります"};
+  const result=inspectProjectData(backup.data);
   const date=backup?.createdAt?new Date(backup.createdAt):null;
   return{ok:result.ok,detail:(date&&!Number.isNaN(date.getTime())?date.toLocaleString()+" · ":"")+result.detail};
  });
