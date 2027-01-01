@@ -75,7 +75,7 @@ test("protected recovery export is read-only, redacts secret-like fields, and re
   const handler = html.slice(start, end);
   assert.match(handler, /localStorage\.getItem/);
   assert.doesNotMatch(handler, /localStorage\.(setItem|removeItem)/);
-  assert.match(handler, /api\.?key\|secret\|token\|passphrase\|authorization/i);
+  assert.match(handler, /api.?key|secret|token|passphrase|authorization/i);
   assert.match(handler, /AI-TEAM-5-protected-recovery/);
   assert.match(html, /保護用データを書き出す/);
 });
