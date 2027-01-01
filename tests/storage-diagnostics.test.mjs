@@ -16,10 +16,10 @@ const draftFunctionStart = html.indexOf("function sanitizeDraftFields");
 const draftFunctionEnd = html.indexOf("function restoreDraftFields", draftFunctionStart);
 const validatorStart = html.indexOf("function sanitizeMemberRecord");
 const snapshotStart = html.indexOf("function sanitizeProjectSnapshot", validatorStart);
-const validatorEnd = html.indexOf("\\nfunction ", snapshotStart + 20);
+const validatorEnd = html.indexOf("\nfunction ", snapshotStart + 20);
 assert.notEqual(validatorEnd, -1, "snapshot validator boundary exists");
-const validationSource = draftConstSource + "\\n" +
-  html.slice(validatorStart, validatorEnd) + "\\n" +
+const validationSource = draftConstSource + "\n" +
+  html.slice(validatorStart, validatorEnd) + "\n" +
   html.slice(draftFunctionStart, draftFunctionEnd);
 
 function executeDiagnostic(storage, sanitize) {
@@ -38,7 +38,7 @@ function executeDiagnostic(storage, sanitize) {
     isDraftField: () => false,
     esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
   };
-  const source = (sanitize ? "" : validationSource + "\\n") + diagnosticSource + "; runDataHealthCheck(); lastDataHealthReport;";
+  const source = (sanitize ? "" : validationSource + "\n") + diagnosticSource + "; runDataHealthCheck(); lastDataHealthReport;";
   if (sanitize) context.sanitizeProjectSnapshot = sanitize;
   const report = vm.runInNewContext(source, context);
   return { report, html: host.innerHTML, writes };
