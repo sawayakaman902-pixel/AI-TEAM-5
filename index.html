@@ -778,17 +778,35 @@ function runDataHealthCheck(){
  const host=$("dataHealthResult");if(!host)return;
  const rows=[];
  const check=(label,fn)=>{try{const result=fn();rows.push({label,ok:!!result.ok,detail:result.detail||""});}catch(error){rows.push({label,ok:false,detail:"読み取りエラー"});}};
+ const safeErrorDetail=error=>{
+  const message=error&&typeof error.message==="string"?error.message:"";
+  if(message==="future project schema"||message==="future backup")return"このアプリより新しい保存形式です。新しいアプリ版が必要です";
+  if(message==="invalid project")return"相談データの基本形式に問題があります";
+  if(/^invalid [a-zA-Z0-9 _-]{1,60}$/.test(message))return"詳細検証で問題を検出："+message.replace(/^invalid /,"")+"項目";
+  if(error instanceof SyntaxError)return"JSON形式を読み取れません";
+  return"詳細検証で問題を検出しました（内容は非表示）";
+ };
+ const inspectProjectData=(raw,label)=>{
+  if(!raw)return{ok:false,detail:"保存データが見つかりません"};
+  let parsed;
+  try{parsed=JSON.parse(raw);}catch(error){return{ok:false,detail:"JSON形式を読み取れません"};}
+  try{
+   const clean=sanitizeProjectSnapshot(parsed);
+   return{ok:true,detail:clean.members.length+"人のAIメンバー・保存項目の詳細検証OK"};
+  }catch(error){return{ok:false,detail:safeErrorDetail(error)};}
+ };
  check("現在の相談データ",()=>{
-  const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return{ok:false,detail:"保存データが見つかりません"};
-  const data=JSON.parse(raw);const valid=data&&Array.isArray(data.members)&&data.members.length>=1&&data.members.length<=100&&data.members.every(m=>m&&typeof m.id==="string"&&typeof m.name==="string");
-  return{ok:valid,detail:valid?data.members.length+"人のAIメンバーを確認":"形式またはメンバー情報に問題があります"};
+  const raw=localStorage.getItem(STORAGE_KEY);
+  return inspectProjectData(raw,"現在の相談データ");
  });
  check("自動バックアップ",()=>{
   const raw=localStorage.getItem(AUTO_BACKUP_KEY);if(!raw)return{ok:false,detail:"自動バックアップはまだありません"};
-  const backup=JSON.parse(raw);const data=typeof backup.data==="string"?JSON.parse(backup.data):null;
-  const valid=data&&Array.isArray(data.members)&&data.members.length>=1&&data.members.length<=100;
-  const date=backup.createdAt?new Date(backup.createdAt):null;
-  return{ok:!!valid,detail:(date&&!Number.isNaN(date.getTime())?date.toLocaleString()+" · ":"")+(valid?data.members.length+"人のメンバーを確認":"バックアップの形式に問題があります")};
+  let backup;
+  try{backup=JSON.parse(raw);}catch(error){return{ok:false,detail:"バックアップのJSON形式を読み取れません"};}
+  const data=typeof backup?.data==="string"?backup.data:null;
+  const result=inspectProjectData(data,"自動バックアップ");
+  const date=backup?.createdAt?new Date(backup.createdAt):null;
+  return{ok:result.ok,detail:(date&&!Number.isNaN(date.getTime())?date.toLocaleString()+" · ":"")+result.detail};
  });
  const records=[
   ["相談履歴","ai-team-5-project-history-v1",v=>Array.isArray(v),"件"],
