@@ -138,6 +138,6 @@ test("protected recovery export runs read-only, preserves valid records, and red
 });
 
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v59/);
-  assert.doesNotMatch(sw, /ai-team-5-v58/);
+  assert.match(sw, /ai-team-5-v60/);
+  assert.doesNotMatch(sw, /ai-team-5-v59/);
 });
