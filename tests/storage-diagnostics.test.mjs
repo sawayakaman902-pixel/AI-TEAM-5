@@ -141,3 +141,34 @@ test("the service worker cache is bumped for the updated app", () => {
   assert.match(sw, /ai-team-5-v60/);
   assert.doesNotMatch(sw, /ai-team-5-v59/);
 });
+
+test("diagnostic reports a safe category for duplicate member IDs without exposing saved content", () => {
+  const project = JSON.stringify({
+    members: [
+      { id: "same", name: "Gemini", answer: "PRIVATE_ANSWER_MARKER" },
+      { id: "same", name: "Muse", answer: "PRIVATE_SECOND_ANSWER_MARKER" }
+    ]
+  });
+  const result = executeDiagnostic({ "ai-team-5-v3": project });
+  assert.match(result.report, /AIメンバーのID重複/);
+  assert.doesNotMatch(result.report + result.html, /PRIVATE_ANSWER_MARKER|PRIVATE_SECOND_ANSWER_MARKER/);
+  assert.equal(result.writes, 0);
+});
+
+test("diagnostic reports a safe category for malformed room messages", () => {
+  const project = JSON.stringify({
+    members: [{ id: "m1", name: "Gemini" }],
+    roomMessages: [null]
+  });
+  const result = executeDiagnostic({ "ai-team-5-v3": project });
+  assert.match(result.report, /共有ルーム投稿の保存形式/);
+  assert.equal(result.writes, 0);
+});
+
+test("diagnostic keeps unknown exception details hidden", () => {
+  const project = JSON.stringify({ members: [{ id: "m1", name: "Gemini" }] });
+  const result = executeDiagnostic({ "ai-team-5-v3": project }, () => { throw new Error("PRIVATE_INTERNAL_ERROR"); });
+  assert.match(result.report, /内容は非表示/);
+  assert.doesNotMatch(result.report + result.html, /PRIVATE_INTERNAL_ERROR/);
+  assert.equal(result.writes, 0);
+});
