@@ -67,7 +67,20 @@ test("diagnostic escapes all dynamic labels and details before rendering", () =>
   assert.doesNotMatch(result.html, /<script|<img/);
 });
 
+test("protected recovery export is read-only, redacts secret-like fields, and retains valid records", () => {
+  const start = html.indexOf('$("exportProtectedData").onclick=');
+  const end = html.indexOf('$("exportData").onclick=', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const handler = html.slice(start, end);
+  assert.match(handler, /localStorage\.getItem/);
+  assert.doesNotMatch(handler, /localStorage\.(setItem|removeItem)/);
+  assert.match(handler, /api\.?key\|secret\|token\|passphrase\|authorization/i);
+  assert.match(handler, /AI-TEAM-5-protected-recovery/);
+  assert.match(html, /保護用データを書き出す/);
+});
+
 test("the service worker cache is bumped for the updated app", () => {
-  assert.match(sw, /ai-team-5-v58/);
-  assert.doesNotMatch(sw, /ai-team-5-v57/);
+  assert.match(sw, /ai-team-5-v59/);
+  assert.doesNotMatch(sw, /ai-team-5-v58/);
 });
