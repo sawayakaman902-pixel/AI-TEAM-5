@@ -213,6 +213,8 @@ hr{border:0;border-top:1px solid #24415e;margin:15px 0}.progress-wrap{background
 <button class="secondary" id="checkDataHealth" style="width:100%;margin-top:8px">保存データの健康診断（読み取り専用）</button>
 <button class="secondary" id="copyDataHealthReport" style="width:100%;margin-top:8px">診断レポートをコピー</button>
 <button class="secondary" id="exportProtectedData" style="width:100%;margin-top:8px">保護用データを書き出す（機密項目を除外）</button>
+<button class="secondary" id="inspectDuplicateMembers" style="width:100%;margin-top:8px">重複IDの内訳を確認（読み取り専用）</button>
+<div id="duplicateMemberResult" class="notice" aria-live="polite">重複IDの内訳はまだ確認していません。確認しても保存データは変更されません。</div>
 <div id="dataHealthResult" class="notice" aria-live="polite">診断はまだ実行していません。実行してもデータは変更されません。</div>
 <p class="notice warning">保護用ファイルには相談内容やAIの回答が含まれる場合があります。他人に送らず、安全な場所に保管してください。JSONとして解析できない部分は復旧材料として含まれません。</p>
 <p id="backupExportStatus" class="notice" aria-live="polite">バックアップを書き出すと、ファイル名に日時が付きます。</p>
@@ -831,6 +833,38 @@ $("exportProtectedData").onclick=()=>{
 };
 $("exportData").onclick=()=>{try{if(autosaveBlocked){alert("データ保護のため書き出しを停止しています。先に有効なバックアップを読み込んでください。");return;}if(historyStorageUnreadable||historyQuarantineFailed){const message=historyStorageUnreadable?"履歴データ全体を読み込めないため、元の履歴を失わないようバックアップの書き出しを停止しました。履歴を含む正常なバックアップを読み込んで修復してください。":"破損した履歴を安全に退避できていないため、履歴を欠落させないようバックアップの書き出しを停止しました。保存領域を確認して再読み込みしてください。";const status=$("backupExportStatus");if(status)status.textContent="⚠ "+message;alert(message);return;}storeActive();save();const exportedAt=new Date(),stamp=exportedAt.getFullYear()+String(exportedAt.getMonth()+1).padStart(2,"0")+String(exportedAt.getDate()).padStart(2,"0")+"-"+String(exportedAt.getHours()).padStart(2,"0")+String(exportedAt.getMinutes()).padStart(2,"0");const payload={...sanitizeProjectSnapshot(captureProject()),memberEvaluations:sanitizeEvaluationRecords(memberEvaluations),consultationHistory:sanitizeHistoryRecords(historyItems),deletedMembers:sanitizeDeletedMemberRecords(deletedMembers),schemaVersion:CURRENT_SCHEMA_VERSION,exportedAt:exportedAt.toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="AI-TEAM-5-backup-"+stamp+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);const status=$("backupExportStatus");if(status)status.textContent="✓ バックアップを書き出しました："+exportedAt.toLocaleString()+"。ファイル名に日時が入っています。";}catch(error){const status=$("backupExportStatus");if(status)status.textContent="⚠ 書き出しに失敗しました。端末の空き容量やブラウザのダウンロード設定を確認してください。";}};
 let lastDataHealthReport="";
+function inspectDuplicateMemberIds(){
+ const host=$("duplicateMemberResult");if(!host)return;
+ const sources=[
+  {label:"現在の相談データ",key:STORAGE_KEY,extract:raw=>JSON.parse(raw)},
+  {label:"自動バックアップ",key:AUTO_BACKUP_KEY,extract:raw=>{const backup=JSON.parse(raw);if(typeof backup?.data!=="string")throw Error("invalid backup");return JSON.parse(backup.data);}}
+ ];
+ const sections=[];
+ for(const source of sources){
+  let raw;
+  try{raw=localStorage.getItem(source.key);}catch(error){sections.push("<p>"+esc(source.label)+"：端末内データを読み取れません。</p>");continue;}
+  if(!raw){sections.push("<p>"+esc(source.label)+"：データがありません。</p>");continue;}
+  let project;
+  try{project=source.extract(raw);}catch(error){sections.push("<p>"+esc(source.label)+"：JSON形式を読み取れないため、重複IDを確認できません。</p>");continue;}
+  if(!Array.isArray(project?.members)){sections.push("<p>"+esc(source.label)+"：AIメンバー一覧が見つからず、確認できません。</p>");continue;}
+  const groups=new Map();
+  project.members.forEach((member,index)=>{
+   if(!member||typeof member!=="object"||Array.isArray(member)||typeof member.id!=="string")return;
+   const id=member.id.trim().slice(0,100);if(!id)return;
+   if(!groups.has(id))groups.set(id,[]);
+   groups.get(id).push({index:index+1,name:typeof member.name==="string"?member.name.slice(0,80):"名前なし",role:typeof member.role==="string"?member.role.slice(0,120):"担当未設定"});
+  });
+  const duplicates=[...groups.entries()].filter(([,items])=>items.length>1);
+  if(!duplicates.length){sections.push("<p>"+esc(source.label)+"：重複IDは見つかりませんでした。</p>");continue;}
+  const items=duplicates.map(([id,members])=>{
+   const rows=members.map(member=>"<li>"+esc("一覧の"+member.index+"番目")+"： "+esc(member.name)+"（"+esc(member.role)+"）</li>").join("");
+   return "<div class=\"history-card\"><b>重複ID："+esc(id)+"</b><ul>"+rows+"</ul></div>";
+  }).join("");
+  sections.push("<p><b>"+esc(source.label)+"：重複ID "+duplicates.length+"種類</b></p>"+items);
+ }
+ host.innerHTML="<b>読み取り専用の確認結果</b><p>回答本文・質問文・出典・APIキーは表示しません。ここでは修復・保存・削除を行いません。</p>"+sections.join("");
+}
+$("inspectDuplicateMembers").onclick=inspectDuplicateMemberIds;
 function runDataHealthCheck(){
  const host=$("dataHealthResult");if(!host)return;
  const rows=[];
